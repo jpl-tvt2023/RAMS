@@ -73,9 +73,9 @@ describe('Purchase Reports', () => {
     expect(lastParams().fy).toBeUndefined();
     expect(screen.getByRole('combobox', { name: 'Financial year' })).toHaveValue('2026');
     expect(screen.getByRole('combobox', { name: 'Month' })).toHaveValue(currentMonthIst());
-    // Five tabs: the four queues, then All.
+    // Five tabs: All first, then the four queues.
     expect(within(screen.getByRole('tablist', { name: 'Status' })).getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'To check (3)', 'With Purchase Head (1)', 'With Accountant Head (0)', 'Approved (1)', 'All (5)',
+      'All (5)', 'To check (3)', 'With Purchase Head (1)', 'With Accountant Head (0)', 'Approved (1)',
     ]);
 
     // Two ROMS lines, one delivery: its Incoming No spans both rows; each line has its own cells.
@@ -160,7 +160,9 @@ describe('Purchase Reports', () => {
     const u = userEvent.setup();
     renderWithProviders(<PurchaseReport page="warehouse" />, { user: ACCOUNTANT });
     await screen.findByText('01/july');
+    // The checker opens on their own queue, though All is the first tab.
     expect(lastParams()).toMatchObject({ status: 'to_check' });
+    expect(screen.getByRole('tab', { name: /^To check/ })).toHaveAttribute('aria-selected', 'true');
     // No separate "Add" for files: the bill goes in through View/Attach bill.
     expect(screen.queryByRole('button', { name: /^Add a file/ })).not.toBeInTheDocument();
     expect(within(rowOf('IN-4')).getByRole('button', { name: /^View\/Attach bill: / })).toBeInTheDocument();
