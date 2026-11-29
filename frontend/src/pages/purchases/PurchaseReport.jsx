@@ -32,8 +32,9 @@ import {
 // ticked and sent together (the user, 2026-11-29). The Purchase Head approves,
 // then the Accountant Head, each in a column of their own. A head can send it
 // back with a reason, even after approving it; whoever sent it on can recall
-// it until the next person acts. Five tabs (the user, 2026-11-29): To check,
-// With Purchase Head, With Accountant Head, Approved, All -- a line sent back
+// it until the next person acts. Five tabs (the user, 2026-11-29): All first,
+// then To check, With Purchase Head, With Accountant Head, Approved -- each
+// person still opens on their own queue (the checker on To check). A line sent back
 // goes to the queue before the head, a line changed in ROMS back To check, and
 // a line never goes on without a bill. The page opens on this financial year
 // and month. RAMS reads ROMS when the page opens (if its copy is more than a
@@ -208,7 +209,7 @@ export default function PurchaseReport({ page }) {
       )}
     >
       <div role="tablist" aria-label="Status" className="flex flex-wrap gap-1 mb-3 border-b border-gray-200">
-        {[...QUEUES, { key: 'all', label: 'All' }].map((s) => (
+        {[{ key: 'all', label: 'All' }, ...QUEUES].map((s) => (
           <button key={s.key} type="button" role="tab" aria-selected={pick.status === s.key} onClick={() => set({ status: s.key })}
             className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${pick.status === s.key ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
             {s.label} <span className="ml-1 text-gray-400">({(counts[s.key] ?? 0).toLocaleString('en-IN')})</span>

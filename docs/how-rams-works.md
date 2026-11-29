@@ -347,20 +347,28 @@ The bill itself (PDFs, photos or emails, kept the same way as on Attachments) is
 1. **Attach the bill** (an Accountant): click **View/Attach bill** on the line.
    - The window shows the delivery's lines and takes the bill: drop a PDF, photo or email, or paste a screenshot. When one bill covers several lines, tick them and it goes on each.
    - **Attaching sends nothing.** Close the window and the bill stays on the line, with you.
-2. **Send for approval**, when the line is ready: in the window (with a note if useful), or tick several lines on the page and click **Send N for approval**. RAMS warns if any of them has no bill. The files are then locked, so the heads approve exactly what was sent.
+2. **Send for approval**, when the line is ready: in the window (with a note if useful), or tick several lines on the page and click **Send N for approval**. **A line is never sent without its bill:** RAMS sends only the ticked lines that have one, and says which have none. The files are then locked, so the heads approve exactly what was sent.
 3. **The Purchase Head** approves each line, or **sends it back** with a reason. To approve several together, tick them; one tick under the Incoming No takes a whole delivery.
 4. **The Accountant Head** gives the final approval, or sends it back.
 
 **Recall:** whoever sent a line on can take it back until the next person acts. The Accountant recalls it from the Purchase Head (it comes back with its bill unlocked and the note kept), and the Purchase Head can recall their approval from the Accountant Head. If the next person has already acted, RAMS says who and when.
 
-**Send-backs:** a head can send a line back with a reason at any time, **even after approving it**, including after the final approval. Both approvals are cleared and the line returns to the Accountant. Once it is sent again, it starts over at the Purchase Head.
+**Five tabs** (changed on 29 November): **All** first, then **To check** (the Accountant's queue), **With Purchase Head**, **With Accountant Head** and **Approved**. Each line is in exactly one queue, and each person still opens on their own (the Accountant on To check). There is no separate "Sent back" or "Changed in ROMS" tab: those are notes on the line.
+
+**Send-backs** go one step back, to the queue before the head who sent it:
+- **The Purchase Head's** send-back goes to the Accountant (To check).
+- **The Accountant Head's** goes to the Purchase Head (With Purchase Head), with the Purchase Head's approval cleared. The Purchase Head approves it again, or sends it on to the Accountant.
+
+A head can send a line back with a reason at any time, **even after approving it**, including after the final approval. The row stays red with the reason until the person it went to sends it on.
 
 **Colours:** only two are used.
 - **Green** means approved: the whole row once both heads approved, and each head's own column once that head approved.
-- **Red** means sent back, with the reason.
+- **Red** means sent back, with the reason, until it is sent on again.
 - Everything else is plain words.
 
-**If ROMS changes a line after it was sent** (its quantity, rate, bill number, article or Incoming No), RAMS clears that line's approvals and the Note says *Changed in ROMS*, with what changed. It needs checking and sending again, and the history keeps both. The delivery's other lines are not touched. A line deleted in ROMS is kept as *Removed in ROMS*, with its files.
+**If ROMS changes a line after it was sent** (its quantity, rate, bill number, article or Incoming No), it goes back to the start, the **To check** tab, wherever it was. RAMS clears its approvals and the Note says *Changes were made in ROMS*, with what changed. It needs checking and sending again, and the history keeps both. The delivery's other lines are not touched. A line deleted in ROMS is kept as *Removed in ROMS*, with its files, and is listed only under **All**.
+
+**Lines that went ahead without a bill** before this rule were sent back to the Accountant by RAMS when the change went live. Each one shows *Sent back by RAMS: No bill attached* in red, and its history says so.
 
 **Download:** *Download Excel* gives the rows the filters show, one per line, with both heads' columns and the Note.
 
