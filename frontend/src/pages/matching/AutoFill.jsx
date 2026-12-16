@@ -26,7 +26,8 @@ import {
   FIELDS, MODES, itemStatus, changeText, AUTOFILL_LEGEND,
 } from '../../utils/autofillText';
 import { formatDateTime } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Matching -> Auto-fill: RAMS writes Tally's numbers into ROMS -- a linked
 // PO's Bill No + Bill Date, a linked RTV row's CN No + CN Date. Each field has
@@ -320,7 +321,7 @@ export default function AutoFill() {
       )}
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -386,7 +387,7 @@ export default function AutoFill() {
             </tbody>
           </table>
           {!loading && data.rows.length === 0 && <EmptyState summary={summary} view={view} />}
-        </div>
+        </TableScroll>
         {tab !== 'written' && <Legend items={AUTOFILL_LEGEND} withNarration className="px-4 py-2 border-t border-gray-100" />}
         <Pagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); persistPageSize('autofill', s); setPage(1); }} />

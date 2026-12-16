@@ -17,7 +17,8 @@ import {
 import { formatDate } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { ALL_ROLES, ROLES, ROLE_INFO } from '../../utils/roles';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Admin/Owner only. Adapted from ROMS: a user may hold several roles (the two
 // heads are add-ons to Accountant or Viewer), and users are DEACTIVATED rather
@@ -128,7 +129,7 @@ export default function UserManagement() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -179,7 +180,7 @@ export default function UserManagement() {
             </tbody>
           </table>
           {!loading && users.length === 0 && <p className="text-center text-gray-400 py-8">No users found</p>}
-        </div>
+        </TableScroll>
       </div>
 
       <Modal isOpen={!!modal} onClose={() => setModal(null)} title={modal === 'add' ? 'Add User' : 'Edit User'}>

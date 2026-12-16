@@ -116,6 +116,19 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
      - As the Accountant Head, *Send back* under an approved line turns it red with the reason.
      - Only *Download Excel* on every report.
 
+13. **Attachments: one file for several vouchers, and Take photo (2026-12-16, client feedback). No migration.**
+   - **What changes:**
+     - Ticks on a month's vouchers on *Attachments*, with *Upload one file for all*. `POST /api/files` takes `also=guid,guid` (same company, 50 vouchers at most). The file is stored once, and each voucher gets its own row and audit entry.
+     - Files lists say *Also on …* for a shared file.
+     - A camera button next to each row's Upload, and *Take photo* in every files window. The pages go up as one PDF.
+   - **`vercel.json`:** `Permissions-Policy` goes from `camera=()` to `camera=(self)`. Without it, the browser refuses the camera on the live sites. It ships with the deploy: a test CLI deploy carries it too (it is in the archive). Microphone and location stay off.
+   - **The camera needs HTTPS.** The live sites have it. On a dev PC, `localhost` works too.
+   - **Order:** test deploy, check, then merge the PR. No database change.
+   - **Check after (on a phone and on a laptop):**
+     - *Take photo* asks for the camera once, then opens it (the back camera on a phone).
+     - Two pages uploaded give one 2-page PDF on the voucher.
+     - Tick two payments in a month and *Upload one file for all*: both rows show *1 file*, and each says *Also on* the other.
+
 ## 1. The production database for RAMS (you, then maintainer)
 
 1. **You:** create the Turso database `royalmart-rams` in the `royalmart` org, region `aws-ap-south-1` (Mumbai), and make a token for it.

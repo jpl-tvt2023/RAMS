@@ -57,8 +57,49 @@ async function targetOf(client, { companyId, voucherGuid }) {
   };
 }
 
-// POST /api/files?company_id&voucher_guid&name&gzip=1&original_size
+// The other vouchers of the company an upload also goes on (?also=guid1,guid2:
+// the vouchers ticked on Attachments that share one bill), without the
+// voucher itself. At most ALSO_MAX vouchers in all.
+const ALSO_MAX = 50;
+function alsoOf(value, selfGuid) {
+  if (value == null || value === '') return [];
+  const guids = [...new Set(String(value).split(',').map((s) => s.trim()).filter(Boolean))].filter((g) => g !== selfGuid);
+  if (guids.length + 1 > ALSO_MAX) throw fail(400, `Choose at most ${ALSO_MAX} vouchers at a time`);
+  return guids;
+}
+
+// Puts a stored blob on one voucher, with its audit row. `shared` is how many
+// vouchers the upload was for (the audit says so when it is more than one).
+// Returns the new file's id, or throws (404, 409) why it can't go on.
+async function attachBlob(tx, { companyId, voucherGuid }, blob, name, req, shared = 1) {
+  const target = await targetOf(tx, { companyId, voucherGuid });
+  const [{ n }] = await rowsOf(tx, `SELECT COUNT(*) AS n FROM voucher_files WHERE ${target.where}`, target.args);
+  if (Number(n) >= files.MAX_PER_ROW) throw fail(409, `${target.label} already has ${files.MAX_PER_ROW} files, the most a row can have. Remove one first.`);
+  const [dup] = await rowsOf(tx, `SELECT file_name FROM voucher_files WHERE blob_id = ? AND ${target.where}`, [blob.blobId, ...target.args]);
+  if (dup) throw fail(409, `This file is already on ${target.label}${dup.file_name !== name ? `, as “${dup.file_name}”` : ''}`);
+  const r = await tx.execute({
+    sql: `INSERT INTO voucher_files (blob_id, company_id, voucher_guid, file_name, kind, original_size, uploaded_by)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [blob.blobId, companyId, voucherGuid, name, blob.kind, pickedSize(req.query.original_size), req.user.id],
+  });
+  await logAction({
+    client: tx,
+    userId: req.user.id,
+    actionType: 'FILE_ADD',
+    description: `File added — ${name} on ${target.label}${target.ref ? ` (${target.ref})` : ''}${shared > 1 ? ` (one file for ${shared} vouchers)` : ''}`,
+    entityType: target.entityType,
+    entityId: target.entityId,
+    entityRef: target.ref,
+  });
+  return Number(r.lastInsertRowid);
+}
+
+// POST /api/files?company_id&voucher_guid&name&gzip=1&original_size&also=guid1,guid2
 // The body is the file itself (application/octet-stream), gzip when gzip=1.
+// Stored once, it goes on the voucher and on each `also` voucher of the same
+// company. With `also`, a voucher it can't go on (not in RAMS, has it
+// already, full) is skipped with the reason, and the upload fails only when
+// it goes on none of them.
 async function upload(req, res, next) {
   try {
     const q = req.query;
@@ -68,32 +109,37 @@ async function upload(req, res, next) {
     const voucherGuid = q.voucher_guid ? String(q.voucher_guid) : null;
     if (!voucherGuid) throw fail(400, 'Files go on a Tally row: name the voucher the file is for');
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'Send the file itself as the request body');
-    const target = await targetOf(db, { companyId, voucherGuid });
+    const also = alsoOf(q.also, voucherGuid);
+    if (!also.length) await targetOf(db, { companyId, voucherGuid });
 
     const out = await inTx(async (tx) => {
-      const [{ n }] = await rowsOf(tx, `SELECT COUNT(*) AS n FROM voucher_files WHERE ${target.where}`, target.args);
-      if (Number(n) >= files.MAX_PER_ROW) throw fail(409, `A row can have at most ${files.MAX_PER_ROW} files. Remove one first.`);
       const blob = await files.storeBlob(tx, { bytes: req.body, gzip: q.gzip === '1' }, name);
-      const [dup] = await rowsOf(tx, `SELECT file_name FROM voucher_files WHERE blob_id = ? AND ${target.where}`, [blob.blobId, ...target.args]);
-      if (dup) throw fail(409, `This file is already on ${target.label}${dup.file_name !== name ? `, as “${dup.file_name}”` : ''}`);
-      const r = await tx.execute({
-        sql: `INSERT INTO voucher_files (blob_id, company_id, voucher_guid, file_name, kind, original_size, uploaded_by)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        args: [blob.blobId, companyId, voucherGuid, name, blob.kind, pickedSize(q.original_size), req.user.id],
-      });
-      const id = Number(r.lastInsertRowid);
-      await logAction({
-        client: tx,
-        userId: req.user.id,
-        actionType: 'FILE_ADD',
-        description: `File added — ${name} on ${target.label}${target.ref ? ` (${target.ref})` : ''}`,
-        entityType: target.entityType,
-        entityId: target.entityId,
-        entityRef: target.ref,
-      });
-      const [row] = await rowsOf(tx, 'SELECT uploaded_at FROM voucher_files WHERE id = ?', [id]);
+      const guids = [voucherGuid, ...also];
+      const added = [];
+      const skipped = [];
+      let firstError = null;
+      for (const guid of guids) {
+        try {
+          added.push({ voucher_guid: guid, id: await attachBlob(tx, { companyId, voucherGuid: guid }, blob, name, req, guids.length) });
+        } catch (err) {
+          if (!err.status || err.status >= 500 || !also.length) throw err;
+          firstError = firstError || err;
+          skipped.push({ voucher_guid: guid, reason: err.message });
+        }
+      }
+      if (!added.length) throw firstError;
+      const [first, ...rest] = added;
+      const [row] = await rowsOf(tx, 'SELECT uploaded_at FROM voucher_files WHERE id = ?', [first.id]);
       return {
-        id, name, kind: blob.kind, size: blob.size, uploaded_by_name: req.user.name || req.user.username, uploaded_at: row.uploaded_at, stored_once: blob.reused,
+        id: first.id,
+        voucher_guid: first.voucher_guid,
+        name,
+        kind: blob.kind,
+        size: blob.size,
+        uploaded_by_name: req.user.name || req.user.username,
+        uploaded_at: row.uploaded_at,
+        stored_once: blob.reused,
+        ...(also.length ? { also: { added: rest, skipped } } : {}),
       };
     });
     res.status(201).json(out);

@@ -9,7 +9,8 @@ import { LastUpdatedCell } from '../../components/shared/LastUpdated';
 import { lastUpdatedText, LAST_UPDATED } from '../../utils/lastUpdated';
 import { getPermissions, updatePermissions } from '../../api/settings.api';
 import { permissionReleased } from '../../utils/releases';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Admin/Owner only: what Accountants, Viewers and the two heads may do. Admin and Owner hold
 // every permission, shown ticked and locked. Users, the Audit Log and this page
@@ -67,7 +68,7 @@ export default function Permissions() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden max-w-5xl">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -123,7 +124,7 @@ export default function Permissions() {
               ])}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-gray-200">
           <p className="text-xs text-gray-400">
             {lastUpdatedText(data?.updated_by_name, data?.updated_at) || 'The defaults: Accountants do the matching work, Viewers only look, and each head holds its own Purchase Reports approval.'}

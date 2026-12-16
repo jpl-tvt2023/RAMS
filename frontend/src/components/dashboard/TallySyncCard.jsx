@@ -4,7 +4,8 @@ import { RefreshCw, AlertTriangle } from 'lucide-react';
 import Badge from '../ui/Badge';
 import { getSyncStatus } from '../../api/sync.api';
 import { formatDateTime, formatDay } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_PLAIN } from '../ui/tableBox';
+import { FIT_SCREEN, STICKY_HEAD, HEAD_PLAIN } from '../ui/tableBox';
+import TableScroll from '../ui/TableScroll';
 
 // The Dashboard's "Tally sync" card: is the Connector online, does Tally
 // answer, and where each company with sync on stands. Refreshes every minute,
@@ -95,7 +96,7 @@ export default function TallySyncCard({ isAdmin = false }) {
                 : 'An Admin or Owner chooses which Tally companies RAMS mirrors.'}
             </p>
           ) : (
-            <div className={`${TABLE_BOX} ${FIT_SCREEN} mt-4`}>
+            <TableScroll className={`${FIT_SCREEN} mt-4`}>
               <table className="w-full text-sm">
                 <thead className={STICKY_HEAD}>
                   <tr className="text-gray-500">
@@ -129,7 +130,7 @@ export default function TallySyncCard({ isAdmin = false }) {
                   })}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
           )}
         </>
       )}

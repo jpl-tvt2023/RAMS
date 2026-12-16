@@ -194,6 +194,8 @@ In the top bar they are under **Tally Reports**: *Bills Receivable*, *Party Stat
 
 **On every report (29 November):** the download is **Download Excel** (it replaced *Download CSV*). It gives the rows as an Excel file, with a bold header that stays in view, a filter on each column, and amounts as real numbers you can add up. If another program needs a CSV, Excel can save one. And on every table in RAMS, the **header row stays in view** while you scroll: a long table scrolls inside its own box, with its sideways scrollbar on screen too.
 
+**Scrollbars on every table (16 December):** as you asked, you no longer need to scroll the page down before you can scroll a table sideways. Each table's box now ends at the bottom of your screen, however much sits above it, so both of its scrollbars (up-and-down and sideways) are in view as soon as the table is. The scrollbars are also a little wider and always drawn, so they are easy to find and grab.
+
 **New names (18 November):** *Debtors* is now **Bills Receivable**, Tally's own name for the bill-wise list of what is owed. *Ledgers* is now **Party Statements**, since it shows each party's statement from opening to closing. They are the same pages with the same permissions. Their addresses moved to */reports/bills-receivable* and */reports/party-statements*, and the old ones still lead there.
 
 **Bills Receivable** is the first one (*Tally Reports → Bills Receivable*). It lists every sales invoice since 1 April, with a tab for each marketplace (All, Amazon, Blinkit and so on). For each invoice it shows:
@@ -312,6 +314,11 @@ Each party has two states: the one on its ledger in Tally, and the one its GSTIN
 A voucher **without a document is orange**, across the row, until one is added. Tick *Needs attention only* to see only what is left to do, search by number, ledger, city or Ack No, and download the list for Excel.
 
 **From 1 April.** RAMS's copy of Tally now starts on 1 April 2026, so every month of the year is there, as in Tally's registers. Matching still starts on 8 June (section 5).
+
+**One bill for several vouchers, and the camera (16 December, as you asked):**
+- **One bill, several vouchers.** When one bill belongs to several vouchers (two payments, or a few debit or credit notes), tick them in the month's list and click **Upload one file for all**. The bill goes on each of them and RAMS keeps it only once. Each voucher's files say *Also on …*, and removing the bill from one voucher leaves it on the others. Ticks are for the month and tab on screen.
+- **Photograph a paper bill.** A camera button now sits next to each row's *Upload*, and *Take photo* is in every files window. It opens the camera (on a phone, the back camera). You take the photo and tap it to zoom in and check the amounts can be read; RAMS warns when it looks blurry. Then you retake it, add the next page, or upload. All the pages go up as **one PDF**, like a scanner app makes, and the voucher shows it like any other file. The first time, the browser asks permission to use the camera: click *Allow*.
+- *Upload* stays as it is, for PDFs, emails and photos already on the computer. The camera works on *Party Statements* and in the *Purchase Reports* bill check too.
 
 **To decide together:**
 - **Sales narrations.** None of Tally's 1,175 MH sales invoices since 8 June has a narration, so every invoice counts as needing attention. Either the accountants add one, or an Admin takes Sales out of the *Narration check*. The check starts on 8 June today; move it to 1 April to cover the whole year.

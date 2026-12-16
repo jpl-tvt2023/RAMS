@@ -12,7 +12,8 @@ import {
   getReportSettings, updateReportSettings, updateTerms, previewTerms,
 } from '../../api/reports.api';
 import { formatDay, formatRupees } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Admin -> Credit terms (reports.settings: Admin, Owner and Accountants to
 // start): how many days each marketplace has to pay an invoice. Bills Receivable marks
@@ -138,7 +139,7 @@ export default function CreditTerms() {
             </div>
           </section>
 
-          <div className={`${TABLE_BOX} ${FIT_SCREEN} bg-white rounded-xl border border-gray-200`}>
+          <TableScroll className={`${FIT_SCREEN} bg-white rounded-xl border border-gray-200`}>
             <table className="w-full text-sm">
               <thead className={STICKY_HEAD}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
@@ -171,7 +172,7 @@ export default function CreditTerms() {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
           {transfers.length > 0 && (
             <p className="text-xs text-gray-500 mt-2">{transfers.join(' and ')} {transfers.length > 1 ? 'are' : 'is'} left out: {transfers.length > 1 ? 'they are' : 'it is'} set to stock transfer on Matching rules, so nothing is owed.</p>
           )}

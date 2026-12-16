@@ -9,7 +9,8 @@ import HelpLink from '../../components/shared/HelpLink';
 import { listAuditLogs, getAuditFacets } from '../../api/audit.api';
 import { useSessionState } from '../../hooks/useSessionState';
 import { formatDateTime } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // The whole audit trail (Admin/Owner). The house "standard list page": filters
 // are not live -- they apply on Search / Enter / Clear, a page or page-size
@@ -112,7 +113,7 @@ export default function AuditLog() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -138,7 +139,7 @@ export default function AuditLog() {
             </tbody>
           </table>
           {!loading && rows.length === 0 && <p className="text-center text-gray-400 py-8">No entries match the current filters</p>}
-        </div>
+        </TableScroll>
         <Pagination
           page={page}
           pageSize={pageSize}

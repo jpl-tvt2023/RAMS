@@ -31,4 +31,15 @@ describe('every table keeps its header in view', () => {
     expect(heads).toBeGreaterThan(10);
     expect(missing).toEqual([]);
   });
+
+  // Client feedback (2026-12-16): both scrollbars on screen whenever the
+  // table is. A page table's box is <TableScroll>, which fits it to the room left
+  // below its top; a plain div with the page height would not.
+  test('a page table box is <TableScroll>, not a plain div', () => {
+    const plain = sources(SRC)
+      .filter((f) => !f.endsWith('TableScroll.jsx'))
+      .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/<div\b[^>]*\$\{FIT_SCREEN\}[^>]*>/g)]
+        .map((m) => `${relative(SRC, f)}: ${m[0]}`));
+    expect(plain).toEqual([]);
+  });
 });

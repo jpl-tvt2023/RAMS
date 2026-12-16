@@ -11,8 +11,10 @@ import api from './axios';
 const base = (store) => (store === 'purchase' ? '/purchases/files' : '/files');
 
 // The file goes as the request body, after utils/files.js prepared it
-// (gzip when `gzip`). A purchase target may name `also`: other records (the
-// ticked lines of its delivery) the same file goes on, stored once.
+// (gzip when `gzip`). A target may name `also`, the other rows the same file
+// goes on, stored once: for a purchase record, the ticked lines of its
+// delivery (record ids); for a voucher, the other vouchers of the company
+// ticked on Attachments that share one bill (guids).
 // -> { id, name, kind, size, uploaded_by_name, uploaded_at, stored_once, also? }
 export async function uploadFile({
   companyId, voucherGuid, purchaseRecordId, also, name, blob, gzip, originalSize,
@@ -20,7 +22,8 @@ export async function uploadFile({
   const purchase = purchaseRecordId != null;
   const { data } = await api.post(purchase ? `/purchases/records/${purchaseRecordId}/files` : '/files', blob, {
     params: {
-      ...(purchase ? { also: also?.length ? also.join(',') : undefined } : { company_id: companyId, voucher_guid: voucherGuid }),
+      ...(purchase ? {} : { company_id: companyId, voucher_guid: voucherGuid }),
+      also: also?.length ? also.join(',') : undefined,
       name,
       gzip: gzip ? 1 : undefined,
       original_size: originalSize || undefined,

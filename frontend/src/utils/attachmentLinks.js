@@ -10,7 +10,7 @@ export const ATTACHMENTS_DEFAULTS = {
 
 // Tally's base type -> the Attachments tab that lists it.
 export const TAB_OF = {
-  Sales: 'invoice', Payment: 'payment', 'Debit Note': 'dn', 'Credit Note': 'cn',
+  Sales: 'invoice', Payment: 'payment', Receipt: 'receipt', 'Debit Note': 'dn', 'Credit Note': 'cn',
 };
 
 /**

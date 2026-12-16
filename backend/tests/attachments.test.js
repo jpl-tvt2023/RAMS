@@ -9,7 +9,7 @@ const { loadInputs, todayIst } = require('../src/matching/load');
 const { fyOf } = require('../src/matching/engine');
 
 // Tally Reports -> Attachments end to end: a Connector pushes a company's
-// invoices, payments, debit and credit notes for 2026-27 (from 1 April, before
+// invoices, payments, receipts, debit and credit notes for 2026-27 (from 1 April, before
 // matching starts on 8 June), and the page lists them by month like Tally's
 // registers, with what each needs -- a file and a narration -- its e-invoice,
 // city and the last change made in RAMS.
@@ -84,10 +84,28 @@ beforeAll(async () => {
       type: 'Credit Note', baseType: 'Credit Note', invoice: false, number: '901', date: '2026-07-15', party: ZEPTO, total: 100, narration: 'FKIDN51803946', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
       ledgerLines: [line(ZEPTO, 100, { isParty: true }), line('ATT Sales', -100)],
     }),
-    // a receipt is on no tab
+    // receipts: a plain one in July, then in August one that settles bills
+    // over several lines (Tally's stored total is one line's: 300), and one
+    // whose Tally party is the bank it was paid into
     voucher('ar1', 10, {
       type: 'Receipt', baseType: 'Receipt', invoice: false, number: '77', date: '2026-07-16', party: ZEPTO, total: 700, orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
       ledgerLines: [line(ZEPTO, 700, { isParty: true }), line('ATT HDFC Bank', -700)],
+    }),
+    voucher('ar2', 10, {
+      type: 'Receipt', baseType: 'Receipt', invoice: false, number: '78', date: '2026-08-05', party: ZEPTO, total: 300, narration: 'UTR 1', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [
+        line(ZEPTO, 300, { isParty: true }), line(ZEPTO, 500), line('ATT Other Debtor', 200), line(ZEPTO, -50), line('ATT HDFC Bank', -950),
+      ],
+    }),
+    voucher('ar3', 10, {
+      type: 'Receipt', baseType: 'Receipt', invoice: false, number: '79', date: '2026-08-06', party: 'ATT HDFC Bank', total: 400, narration: 'UTR 2', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [line('ATT HDFC Bank', -400, { isParty: true }), line(ZEPTO, 400)],
+    }),
+    // a salary paid net of a loan recovered: Tally flags the loan's line as
+    // a debit although its amount is a credit
+    voucher('ap2', 10, {
+      type: 'Payment', baseType: 'Payment', invoice: false, number: '1544', date: '2026-08-07', party: 'ATT Cash', total: 179, narration: 'Aug salary', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [line('ATT Salary', -189), line('ATT Loan', 10, { debit: true }), line('ATT Cash', 179, { isParty: true })],
     }),
   ];
   const sent = await agentPost(agent.token, `/runs/${run}/vouchers`, { vouchers });
@@ -125,7 +143,7 @@ describe('The months', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ company_id: company.id, fy: 2026, fy_label: '2026-27', sync_from: '2026-04-01' });
     expect(body.tabs.map((t) => [t.key, t.label, t.base_type, t.side])).toEqual([
-      ['invoice', 'Invoice', 'Sales', 'credit'], ['payment', 'Payments', 'Payment', 'debit'],
+      ['invoice', 'Invoice', 'Sales', 'credit'], ['payment', 'Payments', 'Payment', 'debit'], ['receipt', 'Receipts', 'Receipt', 'credit'],
       ['dn', 'Debit Note', 'Debit Note', 'credit'], ['cn', 'Credit Note', 'Credit Note', 'debit'],
     ]);
     const sales = tabOf(body, 'invoice');
@@ -145,11 +163,18 @@ describe('The months', () => {
     expect(monthOf(sales, '2026-07')).not.toHaveProperty('closing_paise');
     expect(sales.totals).not.toHaveProperty('closing_paise');
 
-    // Payments and credit notes debit; debit notes credit. A receipt is on no tab.
+    // Payments and credit notes debit; receipts and debit notes credit.
     expect(monthOf(tabOf(body, 'payment'), '2026-07')).toMatchObject({ vouchers: 1, debit_paise: 35000 });
+    // A salary paid net of a loan: the cash paid out, as Tally stores it.
+    expect(monthOf(tabOf(body, 'payment'), '2026-08')).toMatchObject({ vouchers: 1, debit_paise: 17900 });
     expect(monthOf(tabOf(body, 'dn'), '2026-08')).toMatchObject({ vouchers: 1, credit_paise: 12000 });
     expect(monthOf(tabOf(body, 'cn'), '2026-07')).toMatchObject({ vouchers: 1, debit_paise: 10000 });
-    expect(body.tabs.reduce((a, t) => a + t.totals.vouchers, 0)).toBe(7);
+    // A receipt counts what it received, not its stored total: 950 + 400 in August.
+    const receipts = tabOf(body, 'receipt');
+    expect(monthOf(receipts, '2026-07')).toMatchObject({ vouchers: 1, credit_paise: 70000, debit_paise: 0 });
+    expect(monthOf(receipts, '2026-08')).toMatchObject({ vouchers: 2, credit_paise: 135000, debit_paise: 0 });
+    expect(receipts.totals).toMatchObject({ vouchers: 3, credit_paise: 205000 });
+    expect(body.tabs.reduce((a, t) => a + t.totals.vouchers, 0)).toBe(11);
   });
 
   test('needs attention: no narration where the check asks for one, or no file', async () => {
@@ -239,6 +264,31 @@ describe('A month’s vouchers', () => {
     });
   });
 
+  test('a payment’s ledgers are read off each ledger’s net amount, not Tally’s debit flag', async () => {
+    const { body } = await vouchersOf(viewer.token, 'payment', '2026-08');
+    expect(body.rows[0]).toMatchObject({
+      number: '1544', party: 'ATT Cash', ledger: 'ATT Salary', ledgers: ['ATT Salary'], amount_paise: 17900,
+    });
+  });
+
+  test('a receipt shows who paid and what it received, whatever Tally’s party and stored total', async () => {
+    const { status, body } = await vouchersOf(viewer.token, 'receipt', '2026-08');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ tab: 'receipt', totals: { vouchers: 2, amount_paise: 135000 }, einvoice_unread: 0 });
+    const [r2, r3] = body.rows;
+    // Settles over several lines: Zepto nets 750 credit, the other debtor 200.
+    expect(r2).toMatchObject({
+      number: '78', ledger: ZEPTO, ledgers: [ZEPTO, 'ATT Other Debtor'], amount_paise: 95000, narration_missing: false,
+    });
+    // Tally's party is the bank: the Ledger is still who paid.
+    expect(r3).toMatchObject({
+      number: '79', party: 'ATT HDFC Bank', ledger: ZEPTO, ledgers: [ZEPTO], amount_paise: 40000,
+    });
+    expect((await vouchersOf(viewer.token, 'receipt', '2026-08', '&q=other debtor')).body.rows.map((r) => r.number)).toEqual(['78']);
+    const july = (await vouchersOf(viewer.token, 'receipt', '2026-07')).body;
+    expect(july.rows[0]).toMatchObject({ number: '77', ledger: ZEPTO, amount_paise: 70000, city: 'Pune' });
+  });
+
   test('city: the ledger’s in Tally, else the invoice’s ROMS PO, else the party’s latest PO', async () => {
     const july = (await vouchersOf(viewer.token, 'invoice', '2026-07')).body.rows;
     expect(july.find((r) => r.guid === 'as2')).toMatchObject({ city: 'Pune', city_from: 'po', pincode: '411001' });
@@ -299,7 +349,7 @@ describe('A month’s vouchers', () => {
   });
 
   test('an unknown tab or a month outside the year is refused', async () => {
-    expect((await vouchersOf(viewer.token, 'receipt', '2026-07')).status).toBe(400);
+    expect((await vouchersOf(viewer.token, 'journal', '2026-07')).status).toBe(400);
     expect((await vouchersOf(viewer.token, 'invoice', '2027-05')).status).toBe(400);
     expect((await vouchersOf(viewer.token, 'invoice', 'July')).status).toBe(400);
   });
