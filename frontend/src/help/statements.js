@@ -62,6 +62,14 @@ export const partyStatementsHelp = {
       ],
     },
     {
+      title: 'Photograph a paper bill',
+      steps: [
+        'Click the camera button next to the row’s Upload, or Take photo in its files window. Allow the camera when the browser asks.',
+        'Take the photo, tap it to zoom in and check it can be read, and Retake if not. “Add another page” takes the next page of the same bill.',
+        'Click Upload: the pages go up as one PDF on the row.',
+      ],
+    },
+    {
       title: 'Paste a screenshot',
       steps: [
         'Copy a screenshot or a snip (for example with Windows + Shift + S).',

@@ -18,7 +18,8 @@ import { useAuth } from '../../context/AuthContext';
 import { PERM } from '../../utils/roles';
 import { listCompanies, updateCompany } from '../../api/companies.api';
 import { formatDateTime } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Admin/Owner, and any role granted sync.companies or sync.schedule (Admin ->
 // Roles & permissions); each part's buttons show only with its own permission.
@@ -78,7 +79,7 @@ export default function Companies() {
       <NarrationRulePanel />
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -138,7 +139,7 @@ export default function Companies() {
               No company yet. Companies appear here once the Connector has seen them loaded in Tally.
             </p>
           )}
-        </div>
+        </TableScroll>
       </div>
 
       <Modal isOpen={!!editing} onClose={() => setEditing(null)} title={`Code — ${editing?.company.name}`} size="sm">

@@ -3,9 +3,8 @@ import { Search, FileSpreadsheet } from 'lucide-react';
 import AppShell from '../layout/AppShell';
 import Button from '../ui/Button';
 import HelpLink from '../shared/HelpLink';
-import {
-  TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL,
-} from '../ui/tableBox';
+import { FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../ui/tableBox';
+import TableScroll from '../ui/TableScroll';
 
 export const selectCls = 'px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/30';
 
@@ -56,8 +55,10 @@ export default function ReportFrame({
 }
 
 // A table with a header row, loading rows and an empty line. It scrolls
-// inside its box -- at most the screen's height (ui/tableBox.js), or the
-// maxHeight (a Tailwind max-h class) given -- its header staying in view; a
+// inside its box -- at most the room left on screen below its top
+// (ui/TableScroll.jsx), or the maxHeight (a Tailwind max-h class; a shorter cap
+// should still read --fit-h, see ui/tableBox.js) given -- its header and both
+// scrollbars staying in view; a
 // foot that should stay put too gives its <tfoot> `sticky bottom-0`. A head
 // cell may be a string or { label, right, className }.
 export function ReportTable({
@@ -65,7 +66,7 @@ export function ReportTable({
 }) {
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-      <div className={`${TABLE_BOX} ${maxHeight}`}>
+      <TableScroll className={maxHeight}>
         <table className="w-full text-sm">
           <thead className={STICKY_HEAD}>
             <tr>
@@ -87,7 +88,7 @@ export function ReportTable({
           {foot}
         </table>
         {empty}
-      </div>
+      </TableScroll>
     </div>
   );
 }

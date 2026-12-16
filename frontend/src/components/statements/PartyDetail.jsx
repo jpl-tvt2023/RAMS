@@ -108,7 +108,7 @@ export default function PartyDetail({
               <td className={num}>{signed(v.effect_paise)}</td>
               <td className={num}>{balance(v.balance_paise)}</td>
               <td className={td}>
-                <FilesCell files={files} what={`${v.voucher_type} ${v.number || ''}`.trim()} flagged canFiles={canFiles} onOpen={() => onFiles?.({ voucherGuid: v.guid })} />
+                <FilesCell files={files} what={`${v.voucher_type} ${v.number || ''}`.trim()} flagged canFiles={canFiles} onOpen={() => onFiles?.({ voucherGuid: v.guid })} onCamera={onFiles ? () => onFiles({ voucherGuid: v.guid, camera: true }) : undefined} />
               </td>
               <td className={td}>
                 <LastUpdatedCell

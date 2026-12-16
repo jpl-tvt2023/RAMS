@@ -169,22 +169,50 @@ const fileOut = (r) => ({
   uploaded_by_name: r.uploaded_by_name ?? null,
   uploaded_at: r.uploaded_at,
 });
-const SELECT_FILES = `SELECT f.id, f.company_id, f.voucher_guid, f.file_name, f.kind, f.uploaded_at, b.size, u.name AS uploaded_by_name
+const SELECT_FILES = `SELECT f.id, f.blob_id, f.company_id, f.voucher_guid, f.file_name, f.kind, f.uploaded_at, b.size, u.name AS uploaded_by_name
                         FROM voucher_files f JOIN file_blobs b ON b.id = f.blob_id LEFT JOIN users u ON u.id = f.uploaded_by`;
+
+// Every voucher holding one of these blobs, for the blobs on more than one:
+// Map blob id -> [{ key, voucher_type, number, date }].
+async function sharedOn(client, blobIds) {
+  const out = new Map();
+  for (const part of chunks([...new Set(blobIds)])) {
+    const rows = await rowsOf(client, `SELECT f.blob_id, f.company_id, f.voucher_guid, v.voucher_type, v.number, v.date
+                                         FROM voucher_files f
+                                         LEFT JOIN tally_vouchers v ON v.company_id = f.company_id AND v.guid = f.voucher_guid
+                                        WHERE f.blob_id IN (SELECT blob_id FROM voucher_files WHERE blob_id IN (${marks(part.length)})
+                                                             GROUP BY blob_id HAVING COUNT(*) > 1)
+                                        ORDER BY v.date, f.id`, part);
+    for (const r of rows) {
+      const id = Number(r.blob_id);
+      if (!out.has(id)) out.set(id, []);
+      out.get(id).push({
+        key: `${Number(r.company_id)}|${r.voucher_guid}`, voucher_type: r.voucher_type ?? null, number: r.number ?? null, date: r.date ?? null,
+      });
+    }
+  }
+  return out;
+}
 
 /**
  * The files on many Tally vouchers at once, given as [companyId, guid] pairs.
  * Returns { voucher(companyId, guid) }, giving that row's files, oldest first.
+ * A file also on other vouchers (one bill for several -- added once with
+ * ?also= on POST /api/files, stored once) carries also_on: those vouchers.
  */
 async function filesFor(client, { vouchers = [] }) {
   const ofVoucher = new Map();
+  const found = [];
   for (const part of chunks([...new Set(vouchers.map(([, g]) => g).filter(Boolean))])) {
-    const rows = await rowsOf(client, `${SELECT_FILES} WHERE f.voucher_guid IN (${marks(part.length)}) ORDER BY f.id`, part);
-    for (const r of rows) {
-      const key = `${Number(r.company_id)}|${r.voucher_guid}`;
-      if (!ofVoucher.has(key)) ofVoucher.set(key, []);
-      ofVoucher.get(key).push(fileOut(r));
-    }
+    found.push(...await rowsOf(client, `${SELECT_FILES} WHERE f.voucher_guid IN (${marks(part.length)}) ORDER BY f.id`, part));
+  }
+  const shared = await sharedOn(client, found.map((r) => Number(r.blob_id)));
+  for (const r of found) {
+    const key = `${Number(r.company_id)}|${r.voucher_guid}`;
+    if (!ofVoucher.has(key)) ofVoucher.set(key, []);
+    const others = (shared.get(Number(r.blob_id)) || []).filter((o) => o.key !== key)
+      .map((o) => ({ voucher_type: o.voucher_type, number: o.number, date: o.date }));
+    ofVoucher.get(key).push(others.length ? { ...fileOut(r), also_on: others } : fileOut(r));
   }
   return { voucher: (companyId, guid) => ofVoucher.get(`${Number(companyId)}|${guid}`) || [] };
 }

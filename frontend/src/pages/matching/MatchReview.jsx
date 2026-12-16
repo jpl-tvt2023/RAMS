@@ -21,7 +21,8 @@ import {
   OUTCOMES, reasonText, reasonLabel, METHOD_TEXT, CHECK_TEXT, fillText,
 } from '../../utils/matchReasons';
 import { formatDay, formatDateTime } from '../../utils/formatters';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Matching -> Match review: every ROMS PO with the Tally invoice RAMS linked it
 // to, and every RTV row with its credit note. Opens on "Needs review", oldest
@@ -212,7 +213,7 @@ export default function MatchReview() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -277,7 +278,7 @@ export default function MatchReview() {
           {!loading && data.rows.length === 0 && (
             <EmptyState summary={summary} filters={filters} />
           )}
-        </div>
+        </TableScroll>
         <Legend items={OUTCOME_LEGEND} withNarration className="px-4 py-2 border-t border-gray-100" />
         <Pagination
           page={page}

@@ -27,7 +27,7 @@ const FLOWS = [
       'On the To check tab, find the line and compare it with the bill or challan in your hand: the rate, quantity and unit.',
       'Click View/Attach bill on that line. The window shows the delivery’s lines and the files on this line.',
       'One bill for several lines? Tick the delivery’s other lines in the window (the line you opened is always ticked; the top tick takes every line still with you). Each line is still approved on its own.',
-      'Drop the bill or challan copy into the box (a PDF, a photo, or an email), click Choose files, or press Ctrl+V to paste a screenshot. It goes on every ticked line and is stored once. A bill is compulsory: a line can’t be sent for approval without one.',
+      'Drop the bill or challan copy into the box (a PDF, a photo, or an email), click Choose files, press Ctrl+V to paste a screenshot, or click Take photo to photograph a paper bill (its pages go up as one PDF). It goes on every ticked line and is stored once. A bill is compulsory: a line can’t be sent for approval without one.',
       'Attaching sends nothing: close the window and the files stay on the line, with you. The Note says “Bill attached”.',
       'When the line is ready, add a note if it helps (for example what you checked or corrected) and click Send for approval. Every ticked line goes to the Purchase Head, each with its own history, and its files are locked. The button stays off while any ticked line has no bill.',
       'The Bill check by column now shows your name and the time; click it to see the line’s full history.',

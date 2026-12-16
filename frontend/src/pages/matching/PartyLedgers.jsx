@@ -16,7 +16,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useSessionState } from '../../hooks/useSessionState';
 import { PERM } from '../../utils/roles';
-import { TABLE_BOX, FIT_SCREEN, STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
+import TableScroll from '../../components/ui/TableScroll';
 
 // Matching -> Party ledgers: which marketplace each Tally party ledger belongs
 // to. RAMS suggests one from the POs linked through the ledger; a person
@@ -128,7 +129,7 @@ export default function PartyLedgers() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className={`${TABLE_BOX} ${FIT_SCREEN}`}>
+        <TableScroll>
           <table className="w-full text-sm">
             <thead className={STICKY_HEAD}>
               <tr>
@@ -183,7 +184,7 @@ export default function PartyLedgers() {
               {filters.status === 'not_set' && !filters.q ? 'Every party ledger is set.' : 'No ledger matches these filters.'}
             </p>
           )}
-        </div>
+        </TableScroll>
         <Pagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage}
           onPageSizeChange={(s) => { setPageSize(s); persistPageSize('partyLedgers', s); setPage(1); }} />
       </div>

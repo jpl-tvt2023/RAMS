@@ -22,7 +22,9 @@ async function sendFile(file, target, onProgress) {
  * Files being added to one row, one after another: { queue, add, dismiss }.
  * Each queued file is { key, name, state: 'waiting'|'sending'|'failed',
  * progress, error }. A file that goes in leaves the queue -- the row's list
- * shows it once onAdded (which reloads the row) has run.
+ * shows it once onAdded(added, failed) (which reloads the row) has run.
+ * target may name `also`: other rows the same file goes on (Purchase Reports
+ * records, or vouchers of the same company), stored once.
  */
 export function useFileUploads(target, onAdded) {
   const [queue, setQueue] = useState([]);
@@ -34,6 +36,7 @@ export function useFileUploads(target, onAdded) {
     if (!items.length) return;
     setQueue((q) => [...q, ...items]);
     const added = [];
+    let failed = 0;
     for (const item of items) {
       const patch = (p) => setQueue((q) => q.map((x) => (x.key === item.key ? { ...x, ...p } : x)));
       patch({ state: 'sending' });
@@ -41,10 +44,11 @@ export function useFileUploads(target, onAdded) {
         added.push(await sendFile(item.file, target, (progress) => patch({ progress })));
         setQueue((q) => q.filter((x) => x.key !== item.key));
       } catch (err) {
+        failed += 1;
         patch({ state: 'failed', error: reasonOf(err) });
       }
     }
-    if (added.length && onAdded) onAdded(added);
+    if (added.length && onAdded) onAdded(added, failed);
   };
 
   const dismiss = (key) => setQueue((q) => q.filter((x) => x.key !== key));

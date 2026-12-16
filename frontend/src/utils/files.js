@@ -135,3 +135,6 @@ export function pastedFiles(clipboardData, now = new Date()) {
   }
   return out;
 }
+
+// The other vouchers a shared file is on (also_on, from the server): "Payment 15, Payment 18".
+export const othersText = (also) => also.map((o) => `${o.voucher_type || 'Voucher'} ${o.number || ''}`.trim()).join(', ');

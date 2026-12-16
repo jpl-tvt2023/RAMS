@@ -4,6 +4,7 @@ import ReportFrame, { selectCls } from '../../components/reports/ReportFrame';
 import MonthTable from '../../components/attachments/MonthTable';
 import MonthVouchers from '../../components/attachments/MonthVouchers';
 import FilesDialog from '../../components/files/FilesDialog';
+import CommonFilesDialog from '../../components/files/CommonFilesDialog';
 import { loadPersistedPageSize, persistPageSize } from '../../components/ui/Pagination';
 import { getAttachmentMonths, getAttachmentVouchers } from '../../api/attachments.api';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
@@ -16,7 +17,7 @@ import { narrationForFile } from '../../utils/highlights';
 import { ATTACHMENTS_KEY as KEY, ATTACHMENTS_DEFAULTS as DEFAULTS } from '../../utils/attachmentLinks';
 
 // Tally Reports -> Attachments (/reports/attachments): a company's invoices,
-// payments, debit and credit notes in a financial year, a tab each, the way
+// payments, receipts, debit and credit notes in a financial year, a tab each, the way
 // Tally's voucher registers show them -- month by month with the Debit or
 // Credit, and how many need attention (no file, or no narration where the
 // narration check wants one). A month opens its vouchers:
@@ -24,8 +25,12 @@ import { ATTACHMENTS_KEY as KEY, ATTACHMENTS_DEFAULTS as DEFAULTS } from '../../
 // narration and the last change made in RAMS. It opens on the starred company
 // and this financial year. A month is loaded whole (a few hundred vouchers at
 // most), so "Needs attention only" and the search work without asking again.
+// Whoever may attach files ticks the vouchers of a month that share one bill
+// and adds it once for all of them (CommonFilesDialog), or photographs a
+// row's bill with the camera beside its Upload (the user, 2026-12-16). The
+// ticks belong to the month and tab on screen: changing either clears them.
 const STATIC_TABS = [
-  { key: 'invoice', label: 'Invoice' }, { key: 'payment', label: 'Payments' }, { key: 'dn', label: 'Debit Note' }, { key: 'cn', label: 'Credit Note' },
+  { key: 'invoice', label: 'Invoice' }, { key: 'payment', label: 'Payments' }, { key: 'receipt', label: 'Receipts' }, { key: 'dn', label: 'Debit Note' }, { key: 'cn', label: 'Credit Note' },
 ];
 const ALL = 10000;
 const matches = (q, r) => {
@@ -39,8 +44,19 @@ export default function Attachments() {
   const [pick, setPick] = useSessionState(KEY, DEFAULTS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => loadPersistedPageSize('attachments', 50));
-  const [filesOf, setFilesOf] = useState(null); // a row's guid
-  const set = (patch) => { setPick((p) => ({ ...p, ...patch })); setPage(1); };
+  const [filesOf, setFilesOf] = useState(null); // { guid, camera }
+  const [selected, setSelected] = useState(() => new Set()); // ticked guids
+  const [common, setCommon] = useState(null); // { rows, camera }: one file for the ticked vouchers
+  const set = (patch) => {
+    setPick((p) => ({ ...p, ...patch }));
+    setPage(1);
+    if (['tab', 'month', 'company_id', 'fy'].some((k) => k in patch)) setSelected(new Set());
+  };
+  const tick = (guids, on) => setSelected((had) => {
+    const next = new Set(had);
+    guids.forEach((g) => (on ? next.add(g) : next.delete(g)));
+    return next;
+  });
 
   const months = useKeyedLoad(getAttachmentMonths, { company_id: pick.company_id, fy: pick.fy });
   const m = months.last;
@@ -57,8 +73,10 @@ export default function Attachments() {
   const v = vouchers.data;
   const list = (v?.rows || []).filter((r) => (!pick.only || r.needs_attention) && matches(pick.q, r));
   const rows = list.slice((page - 1) * pageSize, page * pageSize);
-  const fileRow = filesOf && (v?.rows || vouchers.last?.rows || []).find((r) => r.guid === filesOf);
+  const fileRow = filesOf && (v?.rows || vouchers.last?.rows || []).find((r) => r.guid === filesOf.guid);
   const canFiles = can(PERM.STATEMENTS_FILES);
+  const selectedRows = (v?.rows || []).filter((r) => selected.has(r.guid));
+  const what = (r) => `${tab.key === 'invoice' ? 'Invoice' : r.voucher_type} ${r.number || ''}`.trim();
 
   const reload = () => { months.reload(); vouchers.reload(); };
   const download = () => {
@@ -75,7 +93,7 @@ export default function Attachments() {
     <ReportFrame
       title="Attachments"
       help="attachments"
-      intro="Each month’s invoices, payments, debit and credit notes, as Tally’s registers show them, with what each still needs: its document and its narration. Everything is read from Tally; nothing here changes Tally."
+      intro="Each month’s invoices, payments, receipts, debit and credit notes, as Tally’s registers show them, with what each still needs: its document and its narration. Everything is read from Tally; nothing here changes Tally."
       companies={m?.companies || []}
       companyId={String(m?.company_id ?? '')}
       onCompany={(id) => set({ company_id: id, month: '' })}
@@ -116,7 +134,12 @@ export default function Attachments() {
           onOnly={(only) => set({ only })}
           onBack={() => set({ month: '', only: false, q: '' })}
           canFiles={canFiles}
-          onFiles={(r) => setFilesOf(r.guid)}
+          onFiles={(r) => setFilesOf({ guid: r.guid, camera: false })}
+          onCamera={(r) => setFilesOf({ guid: r.guid, camera: true })}
+          selected={selected}
+          selectedRows={selectedRows}
+          onSelect={tick}
+          onCommon={({ camera }) => setCommon({ rows: selectedRows, camera })}
           page={page}
           pageSize={pageSize}
           onPage={setPage}
@@ -132,13 +155,26 @@ export default function Attachments() {
       )}
       {fileRow && (
         <FilesDialog
-          title={`${tab.key === 'invoice' ? 'Invoice' : fileRow.voucher_type} ${fileRow.number || ''}`.trim()}
+          key={`${fileRow.guid}-${filesOf.camera}`}
+          title={what(fileRow)}
           subtitle={`${fileRow.ledger || ''} · ${v?.company || ''} · ${formatDay(fileRow.date)}`}
           files={fileRow.files}
           target={canFiles ? { companyId: m.company_id, voucherGuid: fileRow.guid } : undefined}
           canEdit={canFiles}
+          startCamera={filesOf.camera}
           onClose={() => setFilesOf(null)}
           onChanged={reload}
+        />
+      )}
+      {common && canFiles && m && (
+        <CommonFilesDialog
+          rows={common.rows}
+          what={what}
+          companyId={m.company_id}
+          company={v?.company}
+          startCamera={common.camera}
+          onClose={() => setCommon(null)}
+          onAdded={() => { setSelected(new Set()); reload(); }}
         />
       )}
     </ReportFrame>

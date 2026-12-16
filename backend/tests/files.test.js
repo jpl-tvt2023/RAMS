@@ -313,3 +313,83 @@ describe('File storage', () => {
     expect(body.biggest.length).toBeLessThanOrEqual(20);
   });
 });
+
+// One bill for several vouchers (client, 2026-12-16): ticked on Attachments
+// and added once, it goes on each voucher and is stored once.
+describe('One file for several vouchers', () => {
+  const together = (guids, name, bytes, extra = {}) => upload(accountant.token, {
+    ...onVoucher(guids[0]), also: guids.slice(1).join(','), name, ...extra,
+  }, bytes);
+  const voucherId = async (guid) => (await db.execute({ sql: 'SELECT id FROM tally_vouchers WHERE company_id = ? AND guid = ?', args: [company.id, guid] })).rows[0].id;
+
+  test('goes on every voucher, stored once, each with its own audit row', async () => {
+    const bill = Buffer.concat([PDF, Buffer.from('% one bill for three')]);
+    const res = await together(['fl-cn1', 'fl-cn7', 'fl-cn8'], 'common bill.pdf', bill);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      voucher_guid: 'fl-cn1', name: 'common bill.pdf', kind: 'pdf', stored_once: false,
+      also: { added: [{ voucher_guid: 'fl-cn7', id: expect.any(Number) }, { voucher_guid: 'fl-cn8', id: expect.any(Number) }], skipped: [] },
+    });
+    const [blob] = await blobsOf(sha(bill));
+    const { rows } = await db.execute({ sql: 'SELECT voucher_guid FROM voucher_files WHERE blob_id = ? ORDER BY id', args: [blob.id] });
+    expect(rows.map((r) => r.voucher_guid)).toEqual(['fl-cn1', 'fl-cn7', 'fl-cn8']);
+    const { rows: audit } = await db.execute({
+      sql: "SELECT description FROM audit_logs WHERE entity_type = 'tally_vouchers' AND entity_id = ? AND action_type = 'FILE_ADD' ORDER BY id DESC LIMIT 1",
+      args: [await voucherId('fl-cn7')],
+    });
+    expect(audit[0].description).toBe(`File added — common bill.pdf on Credit Note 957 (${Z}) (one file for 3 vouchers)`);
+  });
+
+  test('each voucher lists it with the others it is on; removing it from one leaves the rest', async () => {
+    const byGuid = Object.fromEntries((await partyOf(viewer.token)).body.vouchers.map((v) => [v.guid, v]));
+    const on7 = byGuid['fl-cn7'].files.find((f) => f.name === 'common bill.pdf');
+    expect(on7.also_on).toEqual([
+      { voucher_type: 'Credit Note', number: '951', date: '2026-08-20' },
+      { voucher_type: 'Credit Note', number: '958', date: '2026-08-27' },
+    ]);
+    // A file on one voucher only has no also_on.
+    expect(byGuid['fl-cn9'].files[0]).not.toHaveProperty('also_on');
+
+    expect((await remove(accountant.token, on7.id)).status).toBe(200);
+    const after = Object.fromEntries((await partyOf(viewer.token)).body.vouchers.map((v) => [v.guid, v]));
+    expect(after['fl-cn7'].files.map((f) => f.name)).not.toContain('common bill.pdf');
+    expect(after['fl-cn1'].files.find((f) => f.name === 'common bill.pdf').also_on).toEqual([{ voucher_type: 'Credit Note', number: '958', date: '2026-08-27' }]);
+    expect(await blobsOf(sha(Buffer.concat([PDF, Buffer.from('% one bill for three')])))).toHaveLength(1);
+  });
+
+  test('a voucher it can’t go on is skipped with the reason; none at all is refused', async () => {
+    // fl-cn5 has PDF already; no-such-guid isn't in RAMS.
+    const res = await together(['fl-cn5', 'fl-cn7', 'no-such-guid'], 'shared.pdf', PDF);
+    expect(res.status).toBe(201);
+    expect(res.body.voucher_guid).toBe('fl-cn7');
+    expect(res.body.also.added).toEqual([]);
+    expect(res.body.also.skipped).toEqual([
+      { voucher_guid: 'fl-cn5', reason: 'This file is already on Credit Note 955, as “a.pdf”' },
+      { voucher_guid: 'no-such-guid', reason: 'That Tally voucher isn’t in RAMS’s copy of Tally' },
+    ]);
+    const none = await together(['fl-cn5', 'fl-cn7'], 'shared again.pdf', PDF);
+    expect(none.status).toBe(409);
+    expect(none.body.message).toBe('This file is already on Credit Note 955, as “a.pdf”');
+  });
+
+  test('a full voucher is skipped, and at most 50 vouchers go in one upload', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const res = await upload(accountant.token, { ...onVoucher('fl-cn8'), name: `fill ${i}.pdf` }, Buffer.concat([PDF, Buffer.from(`% fill ${i}`)]));
+      if (res.status !== 201) break; // fl-cn8 holds the common bill already
+    }
+    const res = await together(['fl-cn8', 'fl-cn1'], 'one more.pdf', Buffer.concat([PDF, Buffer.from('% one more')]));
+    expect(res.status).toBe(201);
+    expect(res.body.voucher_guid).toBe('fl-cn1');
+    expect(res.body.also.skipped).toEqual([{ voucher_guid: 'fl-cn8', reason: 'Credit Note 958 already has 10 files, the most a row can have. Remove one first.' }]);
+
+    const many = Array.from({ length: 50 }, (_, i) => `g${i}`);
+    const tooMany = await together(['fl-cn1', ...many], 'many.pdf', PDF);
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.message).toBe('Choose at most 50 vouchers at a time');
+  });
+
+  test('a Viewer can’t add one for several either', async () => {
+    const res = await upload(viewer.token, { ...onVoucher('fl-cn1'), also: 'fl-cn7', name: 'x.pdf' }, PDF);
+    expect(res.status).toBe(403);
+  });
+});

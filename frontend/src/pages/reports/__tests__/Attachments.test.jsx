@@ -6,6 +6,7 @@ import Attachments from '../Attachments';
 import { renderWithProviders, ACCOUNTANT, VIEWER } from '../../../test/renderWithProviders';
 import * as attachments from '../../../api/attachments.api';
 import * as audit from '../../../api/audit.api';
+import * as filesApi from '../../../api/files.api';
 import { NO_FILE } from '../../../utils/highlights';
 
 vi.mock('../../../api/attachments.api', () => ({ getAttachmentMonths: vi.fn(), getAttachmentVouchers: vi.fn() }));
@@ -29,7 +30,7 @@ const tabOf = (key, label, base_type, side, filled) => {
   });
   const sum = (k) => months.reduce((a, m) => a + (m[k] || 0), 0);
   return {
-    key, label, base_type, side, einvoice: key !== 'payment', number_label: { invoice: 'Invoice no', payment: 'Voucher no', dn: 'Debit Note no', cn: 'Credit Note no' }[key], months,
+    key, label, base_type, side, einvoice: !['payment', 'receipt'].includes(key), number_label: { invoice: 'Invoice no', payment: 'Voucher no', receipt: 'Voucher no', dn: 'Debit Note no', cn: 'Credit Note no' }[key], months,
     totals: {
       vouchers: sum('vouchers'), needs_attention: sum('needs_attention'), no_narration: sum('no_narration'), no_file: sum('no_file'), debit_paise: sum('debit_paise'), credit_paise: sum('credit_paise'),
     },
@@ -53,6 +54,7 @@ const MONTHS = {
       },
     }),
     tabOf('payment', 'Payments', 'Payment', 'debit', { '2026-07': { vouchers: 1, amount: 35000, needs_attention: 1, no_file: 1 } }),
+    tabOf('receipt', 'Receipts', 'Receipt', 'credit', { '2026-07': { vouchers: 1, amount: 4148439, needs_attention: 1, no_file: 1 } }),
     tabOf('dn', 'Debit Note', 'Debit Note', 'credit', {}),
     tabOf('cn', 'Credit Note', 'Credit Note', 'debit', {}),
   ],
@@ -97,6 +99,13 @@ const PAYMENTS = {
   })],
 };
 
+const RECEIPTS = {
+  ...JULY, tab: 'receipt', counts: { all: 1, needs_attention: 1 }, totals: { vouchers: 1, amount_paise: 4148439 }, einvoice_unread: 0, total: 1,
+  rows: [row({
+    id: 31, guid: 'r1', number: '651', date: '2026-07-16', voucher_type: 'Receipt', amount_paise: 4148439, party: 'HDFC BANK - 8412', ledger: 'Cloud Kart CHCPO', ledgers: ['Cloud Kart CHCPO', 'Cloudkart CHMPO'], needs_attention: true,
+  })],
+};
+
 const monthRow = (name) => screen.getByRole('button', { name }).closest('tr');
 async function openJuly(user) {
   await user.click(await screen.findByRole('button', { name: 'July 2026' }));
@@ -108,7 +117,7 @@ describe('Attachments', () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     attachments.getAttachmentMonths.mockResolvedValue(MONTHS);
-    attachments.getAttachmentVouchers.mockImplementation(async (p) => (p.tab === 'payment' ? PAYMENTS : JULY));
+    attachments.getAttachmentVouchers.mockImplementation(async (p) => ({ payment: PAYMENTS, receipt: RECEIPTS }[p.tab] || JULY));
     audit.getEntityHistory.mockResolvedValue([]);
   });
 
@@ -191,6 +200,22 @@ describe('Attachments', () => {
     expect(within(list).queryByText('HDFC BANK - 8412')).not.toBeInTheDocument();
   });
 
+  test('Receipts show who paid and what was received, on the Credit side, with no e-invoice column', async () => {
+    renderWithProviders(<Attachments />, { user: VIEWER });
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'July 2026' });
+    await user.click(screen.getByRole('tab', { name: /Receipts/ }));
+    expect(screen.getByRole('tab', { name: /Receipts/ })).toHaveTextContent('(1)');
+    expect(within(monthRow('July 2026')).getByText('₹41,484.39')).toBeInTheDocument();
+    const list = await openJuly(user);
+    expect(attachments.getAttachmentVouchers).toHaveBeenCalledWith(expect.objectContaining({ tab: 'receipt', month: '2026-07' }));
+    expect(within(list).getByRole('heading', { name: 'Receipts · July 2026' })).toBeInTheDocument();
+    expect(within(list).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Voucher no', 'Ledger', 'City', 'Amount', 'Files', 'Narration', 'Last updated by']);
+    expect(within(list).getByText('Cloud Kart CHCPO')).toBeInTheDocument();
+    expect(within(list).getByText('+1 more')).toHaveAttribute('title', 'Cloud Kart CHCPO\nCloudkart CHMPO');
+    expect(within(list).queryByText('HDFC BANK - 8412')).not.toBeInTheDocument();
+  });
+
   test('an Accountant adds the file on an orange row', async () => {
     renderWithProviders(<Attachments />, { user: ACCOUNTANT });
     const user = userEvent.setup();
@@ -212,6 +237,67 @@ describe('Attachments', () => {
     expect(attachments.getAttachmentVouchers).toHaveBeenCalledTimes(1); // filtered here, not asked again
     await user.click(within(list).getByRole('button', { name: /All months/ }));
     expect(await screen.findByText('Grand Total')).toBeInTheDocument();
+  });
+
+  // One bill for several vouchers (the user, 2026-12-16): tick them, add it once.
+  test('an Accountant ticks vouchers sharing a bill and adds it once for all of them', async () => {
+    filesApi.uploadFile.mockResolvedValue({
+      id: 70, voucher_guid: 'g1', name: 'common bill.pdf', kind: 'pdf', size: 9, also: { added: [{ voucher_guid: 'g2', id: 71 }], skipped: [] },
+    });
+    renderWithProviders(<Attachments />, { user: ACCOUNTANT });
+    const user = userEvent.setup();
+    const list = await openJuly(user);
+    expect(within(list).queryByRole('region', { name: 'Ticked vouchers' })).not.toBeInTheDocument();
+
+    await user.click(within(list).getByRole('checkbox', { name: 'Tick Invoice 607/RM/26-27' }));
+    const bar = within(list).getByRole('region', { name: 'Ticked vouchers' });
+    expect(bar).toHaveTextContent('1 selected: Invoice 607/RM/26-27 · tick the other vouchers that share this bill');
+    expect(within(bar).getByRole('button', { name: /Upload one file for all/ })).toBeDisabled(); // it takes two
+
+    await user.click(within(list).getByRole('checkbox', { name: 'Tick Invoice 608/RM/26-27' }));
+    expect(bar).toHaveTextContent('2 selected: Invoice 607/RM/26-27, Invoice 608/RM/26-27');
+    expect(within(list).getByRole('checkbox', { name: 'Tick every voucher on this page' })).toBeChecked();
+    await user.click(within(bar).getByRole('button', { name: /Upload one file for all/ }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'One file for 2 vouchers' });
+    expect(within(within(dialog).getByRole('list', { name: 'Vouchers it goes on' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual([expect.stringContaining('Invoice 607/RM/26-27'), expect.stringContaining('Invoice 608/RM/26-27')]);
+    await user.upload(within(dialog).getByLabelText('Choose files to add'), new File(['%PDF-1.4 bill'], 'common bill.pdf', { type: 'application/pdf' }));
+
+    await waitFor(() => expect(filesApi.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
+      companyId: 2, voucherGuid: 'g1', also: ['g2'], name: 'common bill.pdf',
+    }), expect.any(Function)));
+    expect(toast.success).toHaveBeenCalledWith('Added common bill.pdf — on 2 vouchers');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'One file for 2 vouchers' })).not.toBeInTheDocument());
+    expect(attachments.getAttachmentVouchers).toHaveBeenCalledTimes(2); // the month reloads
+    expect(within(list).queryByRole('region', { name: 'Ticked vouchers' })).not.toBeInTheDocument(); // ticks cleared
+  });
+
+  test('ticks belong to the month on screen: Clear, or leaving the month, clears them', async () => {
+    renderWithProviders(<Attachments />, { user: ACCOUNTANT });
+    const user = userEvent.setup();
+    let list = await openJuly(user);
+    await user.click(within(list).getByRole('checkbox', { name: 'Tick every voucher on this page' }));
+    expect(within(list).getByRole('region', { name: 'Ticked vouchers' })).toHaveTextContent('2 selected');
+    await user.click(within(list).getByRole('button', { name: /Clear/ }));
+    expect(within(list).queryByRole('region', { name: 'Ticked vouchers' })).not.toBeInTheDocument();
+    await user.click(within(list).getByRole('checkbox', { name: 'Tick Invoice 607/RM/26-27' }));
+    await user.click(within(list).getByRole('button', { name: /All months/ }));
+    list = await openJuly(user);
+    expect(within(list).getByRole('checkbox', { name: 'Tick Invoice 607/RM/26-27' })).not.toBeChecked();
+  });
+
+  test('the camera beside Upload opens the row’s files with the camera on', async () => {
+    navigator.mediaDevices = { getUserMedia: vi.fn(() => new Promise(() => {})) };
+    try {
+      renderWithProviders(<Attachments />, { user: ACCOUNTANT });
+      const user = userEvent.setup();
+      const list = await openJuly(user);
+      await user.click(within(list).getByRole('button', { name: 'Take a photo of the bill for Invoice 607/RM/26-27' }));
+      expect(await screen.findByRole('dialog', { name: 'Files — Invoice 607/RM/26-27' })).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Take a photo — Invoice 607/RM/26-27' })).toBeInTheDocument();
+      expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalled();
+    } finally { delete navigator.mediaDevices; }
   });
 
   test('a month’s “needs attention” opens just those', async () => {

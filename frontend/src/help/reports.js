@@ -63,7 +63,7 @@ export const billsReceivableHelp = {
     },
   ],
   faq: [
-    { q: 'Why does a long table scroll inside its box?', a: 'So its column names stay in view: the header row stays at the top while the rows scroll under it, and the sideways scrollbar stays on screen. This is the same on every table in RAMS.' },
+    { q: 'Why does a long table scroll inside its box?', a: 'So its column names stay in view: the header row stays at the top while the rows scroll under it. The box ends at the bottom of your screen, so both its scrollbars (up-and-down and sideways) are in view as soon as the table is: no need to scroll the page down first. This is the same on every table in RAMS.' },
     { q: 'Where is the CSV download?', a: 'RAMS downloads Excel files only: they open everywhere a CSV did, keep the header and filter, and their amounts are real numbers. If another program needs a CSV, open the file in Excel and use File → Save As → CSV.' },
     { q: 'Where do the files come from?', a: 'They are attached on Attachments or Party Statements, to the invoice’s or the note’s row, by anyone with “Attach files”. Bills Receivable shows the same files.' },
     { q: 'Why is an invoice orange?', a: 'A DN or CN set against it in Tally has no file yet. Click its CN amount to see which, and add the file on Party Statements or Attachments. Only Minutes, Now and Zepto invoices turn orange: those are the parties on Party Statements, where files are added.' },

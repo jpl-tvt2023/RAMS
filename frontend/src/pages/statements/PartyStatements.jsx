@@ -32,8 +32,9 @@ const partyOrNothing = (p) => (p.ledger_guid ? getStatementParty(p) : Promise.re
 const keyOf = (p) => `${p.company_id}:${p.guid}`;
 const COUNT_WORDS = { booked_twice: 'DN booked twice', no_file: 'without a file' };
 // The statement and Needs attention scroll inside their box past about eight
-// rows, so a party's detail opens close to the list.
-const LIST_HEIGHT = 'max-h-[45vh]';
+// rows, so a party's detail opens close to the list -- and less if 45vh would
+// put its bottom (and sideways scrollbar) off screen (ui/TableScroll.jsx).
+const LIST_HEIGHT = 'max-h-[min(var(--fit-h,45vh),45vh)]';
 
 function Field({ label, children }) {
   return (
@@ -72,7 +73,7 @@ function Attention({
 export default function PartyStatements() {
   const { can } = useAuth();
   const [pick, setPick] = useSessionState(FILTERS_KEY, DEFAULTS);
-  const [filesOf, setFilesOf] = useState(null); // { voucherGuid }
+  const [filesOf, setFilesOf] = useState(null); // { voucherGuid, camera? }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
   const detailRef = useRef(null);
@@ -271,12 +272,13 @@ export default function PartyStatements() {
 
       {filesRow && (
         <FilesDialog
-          key={filesOf.voucherGuid}
+          key={`${filesOf.voucherGuid}-${Boolean(filesOf.camera)}`}
           title={`${filesRow.voucher_type} ${filesRow.number || ''}`.trim()}
           subtitle={`${day.party.name} · ${formatDay(filesRow.date)}`}
           files={filesRow.files || []}
           target={{ companyId: day.party.company_id, voucherGuid: filesOf.voucherGuid }}
           canEdit={canFiles}
+          startCamera={Boolean(filesOf.camera)}
           onClose={() => setFilesOf(null)}
           onChanged={reload}
         />

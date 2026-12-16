@@ -156,5 +156,29 @@ describe('a row’s files', () => {
     expect(within(dialog).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
     fireEvent.paste(document, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['x'], 'a.pdf') }] } });
     expect(filesApi.uploadFile).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole('button', { name: /Take photo/ })).not.toBeInTheDocument();
+  });
+
+  // One bill for several vouchers (2026-12-16): each says where else it is.
+  test('a file shared with other vouchers says so, and removing it here leaves it on them', async () => {
+    filesApi.deleteFile.mockResolvedValue({ id: 1, removed: true });
+    const shared = [{
+      ...FILES[0],
+      also_on: [{ voucher_type: 'Payment', number: '1544', date: '2026-07-11' }, { voucher_type: 'Payment', number: '1550', date: '2026-07-12' }],
+    }];
+    const { dialog } = open({ files: shared });
+    expect(within(dialog).getByText('dn.pdf').closest('li')).toHaveTextContent('Also on Payment 1544, Payment 1550 (one file for 3 vouchers)');
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Remove dn.pdf' }));
+    expect(screen.getByRole('dialog', { name: 'Remove this file?' }))
+      .toHaveTextContent('dn.pdf comes off Credit Note 951. It stays on the other 2 vouchers that have it (Payment 1544, Payment 1550).');
+  });
+
+  test('Take photo opens the camera for this row', async () => {
+    navigator.mediaDevices = { getUserMedia: vi.fn(() => new Promise(() => {})) };
+    try {
+      const { dialog } = open();
+      await userEvent.setup().click(within(dialog).getByRole('button', { name: /Take photo/ }));
+      expect(screen.getByRole('dialog', { name: 'Take a photo — Credit Note 951' })).toBeInTheDocument();
+    } finally { delete navigator.mediaDevices; }
   });
 });

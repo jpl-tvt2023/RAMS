@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import Legend from '../shared/Legend';
 import Narration from '../shared/Narration';
@@ -6,6 +7,7 @@ import FilesCell from '../files/FilesCell';
 import { LastUpdatedCell } from '../shared/LastUpdated';
 import { LAST_UPDATED } from '../../utils/lastUpdated';
 import EInvoiceCell, { NOT_READ_HELP } from './EInvoiceCell';
+import SelectionBar from './SelectionBar';
 import { ReportTable, td, num } from '../reports/ReportFrame';
 import { NO_FILE } from '../../utils/highlights';
 import { formatDay, formatRupees } from '../../utils/formatters';
@@ -24,17 +26,44 @@ function NarrationCell({ r }) {
   return <span title="The narration check (Admin → Tally companies) doesn’t ask this voucher for one" className="text-gray-400">No</span>;
 }
 
+// Ticks every row on this page, or none; half-ticked when some are.
+function PageTick({ rows, selected, onSelect }) {
+  const box = useRef(null);
+  const ticked = rows.filter((r) => selected.has(r.guid)).length;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = ticked > 0 && ticked < rows.length;
+  }, [ticked, rows.length]);
+  return (
+    <input
+      ref={box}
+      type="checkbox"
+      aria-label="Tick every voucher on this page"
+      checked={rows.length > 0 && ticked === rows.length}
+      disabled={!rows.length}
+      onChange={(e) => onSelect(rows.map((r) => r.guid), e.target.checked)}
+      className="rounded border-gray-300"
+    />
+  );
+}
+
 /**
  * One tab's vouchers in one month: number and date, ledger, city, amount,
  * e-invoice, files, narration and the last change made in RAMS. A row without
  * a file is orange. `rows` is the page to show of `total` (after the
- * "needs attention only" and search filters).
+ * "needs attention only" and search filters). Whoever may attach files can
+ * tick vouchers (`selected`, a Set of guids, kept by the page) and add one
+ * file for all of them -- a bill several vouchers share -- through the bar
+ * above the table (onCommon({ camera })), and photograph a row's bill with
+ * the camera beside its Upload (onCamera).
  */
 export default function MonthVouchers({
-  tab, data, loading, rows, total, only, onOnly, onBack, canFiles, onFiles, page, pageSize, onPage, onPageSize,
+  tab, data, loading, rows, total, only, onOnly, onBack, canFiles, onFiles, onCamera, page, pageSize, onPage, onPageSize,
+  selected = new Set(), selectedRows = [], onSelect, onCommon,
 }) {
   const what = (r) => `${tab.label === 'Invoice' ? 'Invoice' : r.voucher_type} ${r.number || ''}`.trim();
+  const ticks = canFiles && onSelect;
   const head = [
+    ...(ticks ? [{ label: <PageTick rows={rows} selected={selected} onSelect={onSelect} />, className: 'w-8' }] : []),
     tab.number_label, 'Ledger', 'City', { label: 'Amount', right: true },
     ...(tab.einvoice ? ['E-Invoice (Ack No)'] : []),
     tab.key === 'invoice' ? 'Invoice PDF' : 'Files', 'Narration', LAST_UPDATED,
@@ -64,9 +93,18 @@ export default function MonthVouchers({
           It shows once the Connector (0.8.0 or later) has loaded all of Tally into RAMS again.
         </p>
       )}
+      {ticks && (
+        <SelectionBar
+          rows={selectedRows}
+          what={what}
+          onUpload={() => onCommon({ camera: false })}
+          onCamera={() => onCommon({ camera: true })}
+          onClear={() => onSelect([...selected], false)}
+        />
+      )}
       <ReportTable
         loading={loading}
-        maxHeight="max-h-[60vh]"
+        maxHeight="max-h-[min(var(--fit-h,60vh),60vh)]"
         head={head}
         empty={!loading && rows.length === 0 && (
           <p className="text-center text-gray-400 py-8">{only ? 'Nothing here needs attention.' : 'No voucher matches.'}</p>
@@ -74,6 +112,17 @@ export default function MonthVouchers({
       >
         {rows.map((r) => (
           <tr key={r.guid} className={`border-b border-gray-100 align-top ${r.has_file ? '' : NO_FILE.row}`}>
+            {ticks && (
+              <td className={td}>
+                <input
+                  type="checkbox"
+                  aria-label={`Tick ${what(r)}`}
+                  checked={selected.has(r.guid)}
+                  onChange={(e) => onSelect([r.guid], e.target.checked)}
+                  className="rounded border-gray-300"
+                />
+              </td>
+            )}
             <td className={`${td} whitespace-nowrap`}>
               <span className="font-medium">{r.number || '(no number)'}</span>
               <p className="text-xs text-gray-400">{formatDay(r.date)}{r.voucher_type !== tab.base_type ? ` · ${r.voucher_type}` : ''}</p>
@@ -95,7 +144,7 @@ export default function MonthVouchers({
             <td className={num}>{formatRupees(r.amount_paise)}</td>
             {tab.einvoice && <td className={td}><EInvoiceCell einvoice={r.einvoice} what={what(r)} /></td>}
             <td className={td}>
-              <FilesCell files={r.files} what={what(r)} flagged={!r.has_file} canFiles={canFiles} onOpen={() => onFiles(r)} />
+              <FilesCell files={r.files} what={what(r)} flagged={!r.has_file} canFiles={canFiles} onOpen={() => onFiles(r)} onCamera={onCamera ? () => onCamera(r) : undefined} />
             </td>
             <td className={td}><NarrationCell r={r} /></td>
             <td className={td}>
