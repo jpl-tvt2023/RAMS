@@ -2,6 +2,7 @@
   "name": "rams-backend",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "description": "RAMS (Retail Accounts Management System) API — the accounting twin of ROMS",
   "main": "server.js",
   "type": "commonjs",
