@@ -8,7 +8,7 @@ import { LastUpdatedCell } from '../shared/LastUpdated';
 import { HistoryButton } from '../shared/HistoryDrawer';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import {
-  rowFill, numText, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
+  rowFill, numText, receivedText, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
 } from '../../utils/purchaseText';
 
 const TONE = { muted: 'text-gray-500', plain: 'text-gray-700', red: 'text-red-700 font-medium' };
@@ -20,6 +20,8 @@ const TONE = { muted: 'text-gray-500', plain: 'text-gray-700', red: 'text-red-70
  * and one sent back (red) are highlighted. The bill is reached through the
  * row's button (the user, 2026-11-29: no Files column): "View/Attach bill"
  * where this person may attach and send it, else "View bill", read-only.
+ * Received is what the checker entered from the bill: pieces on socks,
+ * metres on taga, with ROMS's own metres under it (the user, 2026-12-19).
  *
  * The tick column is there only when this person can act on a line on the
  * page -- send it for approval, approve it, or recall it; a delivery with
@@ -37,7 +39,7 @@ export default function RecordsTable({
   const selectable = rows.some(tickable);
   const head = [
     ...(selectable ? [{ label: '', className: 'w-10' }] : []),
-    'Incoming', 'Date', 'Billing / Challan', 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM',
+    'Incoming', 'Date', 'Billing / Challan', 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM', { label: 'Received', right: true },
     'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Actions',
   ];
   return (
@@ -71,7 +73,9 @@ export default function RecordsTable({
               {i === 0 && (
                 <td rowSpan={run.rows.length} className={`${td} whitespace-nowrap align-top bg-white`}>
                   {first.incoming
-                    ? <span className="font-mono font-medium text-gray-900">{first.incoming}</span>
+                    ? first.bad_incoming
+                      ? <span className="inline-flex items-center gap-1 font-mono font-medium text-amber-700" title="This Incoming No isn't a number. ROMS now takes digits only: correct it there and RAMS lists the line with the rest of its delivery."><CircleAlert size={12} aria-hidden="true" />{first.incoming}</span>
+                      : <span className="font-mono font-medium text-gray-900">{first.incoming}</span>
                     : first.no_incoming
                       ? <span className="inline-flex items-center gap-1 text-gray-600" title="ROMS has no Incoming No on this receipt. Add it in ROMS and RAMS lists it with its delivery."><CircleAlert size={12} aria-hidden="true" />No Incoming No in ROMS</span>
                       : <span className="text-gray-400">—</span>}
@@ -101,6 +105,10 @@ export default function RecordsTable({
               <td className={`${num} ${gone}`}>{numText(l.rate)}</td>
               <td className={`${num} ${gone}`}>{numText(l.qty)}</td>
               <td className={`${td} ${gone}`}>{l.uom || '—'}</td>
+              <td className={`${num} whitespace-nowrap ${gone}`}>
+                {receivedText(r.received)}
+                {l.roms_metres != null && <span className="block text-xs text-gray-500">ROMS: {numText(l.roms_metres)} m</span>}
+              </td>
               <td className={td}>
                 <LastUpdatedCell
                   name={r.check?.name}

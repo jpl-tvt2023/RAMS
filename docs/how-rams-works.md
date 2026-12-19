@@ -337,12 +337,14 @@ A voucher **without a document is orange**, across the row, until one is added. 
 - **Deliveries:** lines that share an **Incoming No** from the same vendor came in together, so they are listed together under it, with how many lines there are.
   - For example, Incoming **PNL349** from Nirvan Textiles is bill 5019/26-27 with four handkerchief lines. Each is checked and approved by itself.
   - The same Incoming No from another vendor is another delivery. A challan's lines are listed together the same way.
+  - **An Incoming No is a number** (changed on 19 December). ROMS takes digits only, and RAMS reads 0349 and 349 as the same delivery. An older one that isn't a number (like *01/july*) is shown in amber with a warning sign until it is corrected in ROMS.
 - **Opening view:** the pages open on **this financial year and this month**. The *Financial year* and *Month* boxes, next to *Company*, change that, and *All months* shows the whole year.
 
 **The columns** come straight from ROMS: Incoming, Date (the day it was entered in ROMS, since ROMS keeps no other date for it), Billing/Challan, PO, Article, Rate, Qty and UOM. On a challan the rate and quantity are in the same unit: metres out of Processing, dozens after it. RAMS adds columns of its own:
 
 | Column | What it is |
 |---|---|
+| Received | Only on **socks** and **taga**, which arrive in a different unit from the one they are ordered in: the **pieces** received on socks (ordered in dozens), the **metres** received on taga. The checker enters it from the bill. On taga, ROMS's own metres (counted when the fabric was booked in) shows under it, to compare |
 | Bill check by | Who sent the line for approval, and when. Click it for the line's full history |
 | Purchase Head | *Not approved*, *Pending approval* (waiting for the Purchase Head now), or **Approved by** the name and time, in green |
 | Accountant Head | The same, for the Accountant Head |
@@ -353,6 +355,7 @@ The bill itself (PDFs, photos or emails, kept the same way as on Attachments) is
 **The steps** (changed on 29 November, after your second look):
 1. **Attach the bill** (an Accountant): click **View/Attach bill** on the line.
    - The window shows the delivery's lines and takes the bill: drop a PDF, photo or email, or paste a screenshot. When one bill covers several lines, tick them and it goes on each.
+   - On a **socks** line, enter the pieces received, and on a **taga** line the metres, in the window's *Received* column. A line that needs it isn't sent without it. A figure sent before is kept, so a recalled or sent-back line has it already.
    - **Attaching sends nothing.** Close the window and the bill stays on the line, with you.
 2. **Send for approval**, when the line is ready: in the window (with a note if useful), or tick several lines on the page and click **Send N for approval**. **A line is never sent without its bill:** RAMS sends only the ticked lines that have one, and says which have none. The files are then locked, so the heads approve exactly what was sent.
 3. **The Purchase Head** approves each line, or **sends it back** with a reason. To approve several together, tick them; one tick under the Incoming No takes a whole delivery.

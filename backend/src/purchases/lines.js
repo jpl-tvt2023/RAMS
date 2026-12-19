@@ -15,6 +15,9 @@
 //     another vendor is another delivery), or one challan (its lines share the
 //     parent lot, the challan no and the party). A receipt with no Incoming No
 //     is a delivery of its own.
+//   - an Incoming No is a NUMBER (2026-12-19): ROMS takes digits only from now
+//     on, and RAMS reads 0349 and 349 as the same delivery. One that isn't a
+//     number (an old one, like 01/july) is flagged, to be corrected in ROMS.
 
 const PAGES = ['warehouse', 'stitching'];
 
@@ -26,6 +29,17 @@ const poNo = (id) => (id == null ? null : String(id).padStart(3, '0'));
 const articleOf = (row) => [text(row.item_name), text(row.variant)].filter(Boolean).join(' - ') || null;
 // Prefix then number, the way every ROMS screen prints it (PRC786).
 const incomingOf = (row) => `${text(row.incoming_prefix)}${text(row.incoming_no)}` || null;
+// ROMS's Incoming No is digits only; an older one may be anything (01/july).
+const numericIncoming = (row) => /^\d+$/.test(text(row.incoming_no));
+const badIncoming = (row) => text(row.incoming_no) !== '' && !numericIncoming(row);
+// The Incoming No a delivery is known by: the prefix, then the number without
+// its leading zeros (PNL0349 is PNL349), or an old non-numeric one as typed,
+// case and spacing aside.
+const incomingKeyOf = (row) => {
+  const no = text(row.incoming_no);
+  const number = numericIncoming(row) ? no.replace(/^0+(?=\d)/, '') : no;
+  return fold(`${text(row.incoming_prefix)}${number}`);
+};
 
 const pageOfReceipt = (r) => (Number(r.goes_to_stitching) === 1 ? 'stitching' : 'warehouse');
 
@@ -39,12 +53,25 @@ function challanUnit(c) {
   return { qty: num(c.sent_dozens ?? c.received_dozens), uom: 'dz' };
 }
 
+// The unit the checker enters what was received in, on the two products that
+// arrive in a different unit from the one they are ordered in (the user,
+// 2026-12-19): socks, ordered in dozens and received in pieces, and fabric in
+// taga, received in metres. Read from ROMS's article (its Raw Materials
+// catalogue): socks are the item Socks under Raw Material whatever the UOM,
+// taga is the UOM. null on every other line, and on challans.
+function receivedUnitOf(r) {
+  if (fold(text(r.category)) === 'raw material' && fold(text(r.item_name)) === 'socks') return 'pcs';
+  if (fold(text(r.unit_metric)) === 'taga') return 'm';
+  return null;
+}
+
 function receiptLine(r) {
   return {
     key: `r${r.id}`,
     src: 'receipt',
     id: Number(r.id),
     incoming: incomingOf(r),
+    bad_incoming: badIncoming(r),
     date: r.created_at || null,
     billing: text(r.bill_no) || null,
     po: poNo(r.po_id),
@@ -52,6 +79,9 @@ function receiptLine(r) {
     rate: num(r.received_rate),
     qty: num(r.received_qty),
     uom: text(r.unit_metric) || null,
+    received_unit: receivedUnitOf(r),
+    // ROMS's own count of a taga receipt in metres, made when it was booked in.
+    roms_metres: num(r.qty_in_metres),
     po_rate: num(r.po_rate),
     stage: r.stage || null,
     warehouse: r.warehouse_name || null,
@@ -68,12 +98,14 @@ function challanLine(c) {
     src: 'challan',
     id: Number(c.id),
     incoming: incomingOf(c),
+    bad_incoming: badIncoming(c),
     date: c.created_at || null,
     billing: text(c.challan_no) || null,
     po: poNo(c.po_id),
     article: articleOf(c),
     rate: num(c.process_rate),
     ...challanUnit(c),
+    received_unit: null,
     from_stage: c.from_stage || null,
     to_stage: c.to_stage || null,
     warehouse: c.warehouse_name || null,
@@ -92,8 +124,7 @@ const challanKey = (c) => `chal:${Number(c.id)}`;
 // The delivery a receipt belongs to: its Incoming No from its vendor, on its
 // page, else the receipt alone.
 function receiptDelivery(r) {
-  const incoming = incomingOf(r);
-  return incoming ? `inc:${pageOfReceipt(r)}:${Number(r.vendor_id) || 0}:${fold(incoming)}` : receiptKey(r);
+  return incomingOf(r) ? `inc:${pageOfReceipt(r)}:${Number(r.vendor_id) || 0}:${incomingKeyOf(r)}` : receiptKey(r);
 }
 
 // The header a challan's lines share. The delivery's key is its lowest ROMS
@@ -205,5 +236,5 @@ function recordLabel(kind, lines) {
 }
 
 module.exports = {
-  PAGES, poNo, receiptLine, challanLine, receiptKey, challanKey, groupLines, linesOf, snapshotOf, diffSnapshot, recordLabel, deliveryLabel, SNAPSHOT_FIELDS,
+  PAGES, poNo, receivedUnitOf, receiptLine, challanLine, receiptKey, challanKey, groupLines, linesOf, snapshotOf, diffSnapshot, recordLabel, deliveryLabel, SNAPSHOT_FIELDS,
 };

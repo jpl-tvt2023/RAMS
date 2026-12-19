@@ -18,7 +18,7 @@ import { PERM } from '../../utils/roles';
 import { formatDate, formatDateTime, currentMonthIst } from '../../utils/formatters';
 import { downloadTable } from '../../utils/download';
 import {
-  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, SENT_BACK_TO, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall,
+  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, SENT_BACK_TO, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall, hasBill, needsReceived,
 } from '../../utils/purchaseText';
 
 // Purchase Reports -> Warehouse (/purchases/warehouse) and Stitching
@@ -119,8 +119,8 @@ export default function PurchaseReport({ page }) {
     } finally { setBusy(false); }
   };
 
-  const check = (ids, note) => run(async () => {
-    const res = await saveBillChecks(ids, note);
+  const check = (ids, note, received) => run(async () => {
+    const res = await saveBillChecks(ids, note, received);
     if (res.checked) toast.success(res.checked === 1 ? 'Sent for approval — it is with the Purchase Head' : `${res.checked} lines sent for approval — they are with the Purchase Head`);
     if (res.skipped.length) toast.error(`${res.skipped.length} not sent: ${res.skipped[0].reason}`);
   });
@@ -159,6 +159,7 @@ export default function PurchaseReport({ page }) {
         ['Date', (r) => (line(r).date ? formatDate(line(r).date) : '')], ['Billing / Challan', (r) => line(r).billing || ''],
         ['From → to', (r) => (line(r).from_stage ? `${line(r).from_stage} → ${line(r).to_stage}` : '')], ['PO', (r) => line(r).po || ''],
         ['Article', (r) => line(r).article || ''], ['Rate', (r) => line(r).rate ?? ''], ['Qty', (r) => line(r).qty ?? ''], ['UOM', (r) => line(r).uom || ''],
+        ['Received', (r) => r.received?.qty ?? ''], ['Received unit', (r) => r.received?.unit || ''], ['ROMS metres', (r) => line(r).roms_metres ?? ''],
         ['Files', (r) => r.files.map((f) => f.name).join('; ')],
         ['Bill check by', (r) => r.check?.name || ''], ['Bill check at', (r) => (r.check ? formatDateTime(r.check.at) : '')],
         ['Purchase Head', (r) => approvalText(r, 'purchase')], ['Accountant Head', (r) => approvalText(r, 'accounts')],
@@ -177,7 +178,9 @@ export default function PurchaseReport({ page }) {
   const ticked = [...selected].map(recordOf).filter(Boolean);
   const sendable = ticked.filter((r) => maySend(r, canDo)).map((r) => r.id);
   // Ticked by the checker but with no bill: never sent (the user, 2026-11-29).
-  const billless = ticked.filter((r) => mayAttach(r, canDo) && !maySend(r, canDo)).length;
+  const billless = ticked.filter((r) => mayAttach(r, canDo) && !hasBill(r)).length;
+  // Socks or taga with a bill but no figure received yet: entered in the bill window.
+  const unfilled = ticked.filter((r) => mayAttach(r, canDo) && hasBill(r) && needsReceived(r)).length;
   const approvable = ticked.filter((r) => mayApprove(r, canDo)).map((r) => r.id);
   const recallable = ticked.filter((r) => mayRecall(r, canDo)).map((r) => r.id);
   const fyValue = pick.fy || String(d?.fy ?? '');
@@ -227,11 +230,16 @@ export default function PurchaseReport({ page }) {
         {roms?.error && (
           <span className="inline-flex items-center gap-1 text-gray-700"><CircleAlert size={14} aria-hidden="true" />{roms.error}</span>
         )}
-        {(sendable.length > 0 || billless > 0 || approvable.length > 0 || recallable.length > 0) && (
+        {(sendable.length > 0 || billless > 0 || unfilled > 0 || approvable.length > 0 || recallable.length > 0) && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {billless > 0 && (
               <span className="text-gray-700" role="status">
                 {billless} ticked {billless === 1 ? 'line has' : 'lines have'} no bill, so {billless === 1 ? 'it' : 'they'} can’t be sent. Attach it first.
+              </span>
+            )}
+            {unfilled > 0 && (
+              <span className="text-gray-700" role="status">
+                {unfilled} ticked {unfilled === 1 ? 'line needs' : 'lines need'} what was received (pieces on socks, metres on taga). Enter it in View/Attach bill.
               </span>
             )}
             {sendable.length > 0 && (

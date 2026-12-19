@@ -13,20 +13,24 @@ import api from './axios';
 //      companies: [{ id, name }], fy, fy_label, years: [{ fy, label }],
 //      months: ['YYYY-MM', the year's begun months, newest first], today,
 //      roms: { connected, read_at, error } }
-// record: { id, kind, status, label, date, delivery: { key, at, label }, incoming, no_incoming,
+// record: { id, kind, status, label, date, delivery: { key, at, label }, incoming, no_incoming, bad_incoming,
 //           billing: [], vendor, party,
-//           lines: [{ key, incoming, date, billing, po, article, rate, qty, uom, from_stage, to_stage, removed? }] (one),
-//           files, check: { by, name, at, note }, draft_note (kept by a recall), purchase_approval, accounts_approval,
+//           lines: [{ key, incoming, date, billing, po, article, rate, qty, uom, received_unit, roms_metres,
+//                     from_stage, to_stage, removed? }] (one),
+//           files, check: { by, name, at, note }, draft_note (kept by a recall), received: { qty, unit },
+//           purchase_approval, accounts_approval,
 //           sent_back: { name, at, step, reason }, changed: { at, changes }, last_change }
 //   status is the line's queue: to_check, with_purchase_head, with_accounts_head,
 //   approved (or removed, listed only under All). sent_back and changed are notes.
+//   received_unit: pcs on socks, m on taga, else null -- the line wants the figure
+//   received before it is sent. roms_metres: ROMS's own count of a taga receipt.
 export async function getPurchaseRecords(page, params) {
   const { data } = await api.get(`/purchases/${page}/records`, { params });
   return data;
 }
 
 // One record, with its delivery's lines for the bill check's ticks:
-// record + { delivery_lines: [{ id, status, article, billing, po, qty, uom, rate, files }] }
+// record + { delivery_lines: [{ id, status, article, billing, po, qty, uom, rate, files, received_unit, roms_metres, received }] }
 export async function getPurchaseRecord(id) {
   const { data } = await api.get(`/purchases/records/${id}`);
   return data;
@@ -40,9 +44,10 @@ export async function refreshPurchases() {
 
 // Send these lines for approval (the bill check; the ticked lines of a delivery,
 // or those ticked on the page): each
-// goes to the Purchase Head, its files locked. -> { checked, skipped: [{ id, reason }] }
-export async function saveBillChecks(ids, note) {
-  const { data } = await api.post('/purchases/check', { ids, note });
+// goes to the Purchase Head, its files locked. received: { [id]: qty }, the figure
+// received on socks and taga lines. -> { checked, skipped: [{ id, reason }] }
+export async function saveBillChecks(ids, note, received) {
+  const { data } = await api.post('/purchases/check', { ids, note, ...(received ? { received } : {}) });
   return data;
 }
 

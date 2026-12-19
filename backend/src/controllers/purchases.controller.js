@@ -57,7 +57,7 @@ async function refresh(req, res, next) {
   } catch (err) { sendError(res, next, err); }
 }
 
-// POST /api/purchases/records/:id/check { note? }
+// POST /api/purchases/records/:id/check { note?, received?: { [id]: qty } }
 async function check(req, res, next) {
   try {
     const out = await saveCheck(db, req.params.id, req.user, req.body || {});
@@ -65,12 +65,13 @@ async function check(req, res, next) {
   } catch (err) { sendError(res, next, err); }
 }
 
-// POST /api/purchases/check { ids: [...], note? } -- one bill check on several
-// lines of a delivery. A single line that can't be checked is a 409.
+// POST /api/purchases/check { ids: [...], note?, received?: { [id]: qty } } --
+// one bill check on several lines of a delivery, with what was received on
+// its socks and taga lines. A single line that can't be checked is a 409.
 async function checkMany(req, res, next) {
   try {
-    const { ids, note } = req.body || {};
-    const out = await saveChecks(db, ids, req.user, { note });
+    const { ids, note, received } = req.body || {};
+    const out = await saveChecks(db, ids, req.user, { note, received });
     if (!out.checked && Array.isArray(ids) && ids.length === 1 && out.skipped.length) {
       return res.status(409).json({ message: out.skipped[0].reason, ...out });
     }

@@ -24,11 +24,13 @@ const FY = 2026; // every date below is in FY 2026-27; asked for, so the tests d
 let receiptSeq = 0;
 let challanSeq = 0;
 // ROMS rows with ROMS's columns (integration.controller.js purchase-receipts / -challans).
+// The default line is named Socks but isn't under Raw Material, so it needs no
+// figure received to be sent: the tests about that use SOCKS and TAGA below.
 const receipt = (o = {}) => {
   receiptSeq += 1;
   return {
     id: receiptSeq, line_id: 1, po_id: 2, company_id: 2, company_name: 'Roymax', vendor_id: 6, vendor_name: 'Shree Socks',
-    category: 'Raw Material', item_name: 'Socks', variant: null, po_rate: 19.75, unit_metric: 'pcs', received_qty: 10,
+    category: 'Test Goods', item_name: 'Socks', variant: null, po_rate: 19.75, unit_metric: 'pcs', received_qty: 10,
     received_rate: 19.75, bill_no: '121', incoming_prefix: null, incoming_no: '01/july', stage: null, warehouse_name: 'Panchal',
     goes_to_stitching: 0, created_at: '2026-09-08 06:00:00', updated_at: '2026-09-08 06:00:00', ...o,
   };
@@ -148,8 +150,11 @@ describe('one record per ROMS line, listed by delivery', () => {
     const twelve = byIncoming(body, '112');
     expect(twelve).toHaveLength(2);
     expect(new Set(twelve.map((r) => r.delivery.key)).size).toBe(2);
+    // 01/july isn't a number, so it is flagged to be corrected in ROMS; 112 is fine.
+    expect(july.map((r) => r.bad_incoming)).toEqual([true, true]);
+    expect(twelve.map((r) => r.bad_incoming)).toEqual([false, false]);
     const lone = findBy(body, (r) => r.billing[0] === '777');
-    expect(lone).toMatchObject({ incoming: null, no_incoming: true });
+    expect(lone).toMatchObject({ incoming: null, no_incoming: true, bad_incoming: false });
     expect(body.counts).toMatchObject({ to_check: 5, all: 5 });
 
     // Third Party (sold straight on) is a stitching article: on Stitching, and ROMS never gives it an Incoming No.
@@ -205,6 +210,29 @@ describe('one record per ROMS line, listed by delivery', () => {
     const changed = linesOf(groupLines([{ ...a, received_qty: 4 }], []).get('rcpt:900'));
     expect(diffSnapshot(snap, changed)).toEqual([{ field: 'Socks, PO 002: Qty', old: '5', new: '4' }]);
     expect(diffSnapshot(snap, [])).toEqual([{ field: 'Socks, PO 002', old: '121 5 pcs @ 19.75', new: 'removed in ROMS' }]);
+  });
+
+  test('an Incoming No is a number: leading zeros aside it is one delivery, and one that isn\'t a number is flagged', () => {
+    const rows = [
+      receipt({ id: 910, incoming_prefix: 'PNL', incoming_no: '0349' }),
+      receipt({ id: 911, incoming_prefix: 'PNL', incoming_no: '349' }),
+      receipt({ id: 912, incoming_prefix: null, incoming_no: ' PNL349 ' }), // the prefix typed into the number, before ROMS took digits only
+      receipt({ id: 913, incoming_prefix: 'PRC', incoming_no: '349' }), // another prefix is another number
+      receipt({ id: 914, incoming_no: '0' }),
+      receipt({ id: 915, incoming_no: '000' }),
+    ];
+    const groups = groupLines(rows, [challan({ id: 920 }), challan({ id: 921, incoming_no: '151' })]);
+    const delivery = (id) => groups.get(`rcpt:${id}`).delivery_key;
+    expect(delivery(910)).toBe('inc:warehouse:6:pnl349');
+    expect([911, 912].map(delivery)).toEqual([delivery(910), delivery(910)]);
+    expect(delivery(913)).toBe('inc:warehouse:6:prc349');
+    expect(delivery(915)).toBe(delivery(914));
+    const bad = (key) => linesOf(groups.get(key))[0].bad_incoming;
+    expect(['rcpt:910', 'rcpt:911', 'rcpt:912', 'rcpt:914', 'chal:920', 'chal:921'].map(bad)).toEqual([false, false, true, false, true, false]);
+    // Shown as ROMS prints it, zeros and all.
+    expect(linesOf(groups.get('rcpt:910'))[0].incoming).toBe('PNL0349');
+    // No Incoming No is "no Incoming No", not "not a number".
+    expect(linesOf(groupLines([receipt({ id: 916, incoming_no: null })], []).get('rcpt:916'))[0].bad_incoming).toBe(false);
   });
 
   test('an older ROMS that doesn\'t send purchases is reported, not an error', async () => {
@@ -436,6 +464,76 @@ describe('the bill check and the two approvals', () => {
     const h = (await history(accountant.token, of('Q5').id)).body;
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({ action_type: 'PURCHASE_SEND_BACK', user_id: null });
+  });
+});
+
+describe('what was received: pieces on socks, metres on taga (the user, 2026-12-19)', () => {
+  const SOCKS = { category: 'Raw Material', item_name: 'Socks', variant: 'Ankle Crown Black', unit_metric: 'doz', received_qty: 283 };
+  const TAGA = {
+    category: 'Raw Material', item_name: 'Handkerchief - Bundle Fabric', unit_metric: 'Taga', received_qty: 7, qty_in_metres: 412.5, goes_to_stitching: 1,
+  };
+  const one = async (id) => (await get(accountant.token, `records/${id}`)).body;
+  const changesOf = (e) => (typeof e.changes === 'string' ? JSON.parse(e.changes) : e.changes);
+
+  test('socks want pieces and taga wants metres, with ROMS\'s own metres; nothing else asks', async () => {
+    await load([receipt({ incoming_no: 'RQ', ...SOCKS }), receipt({ incoming_no: 'RQ' }), receipt({ incoming_no: 'TG', ...TAGA })], [challan()]);
+    const [socks, plain] = (await rowsOf(accountant.token)).rows;
+    expect(socks.lines[0]).toMatchObject({ received_unit: 'pcs', uom: 'doz' });
+    expect(plain.lines[0].received_unit).toBeNull();
+    const stitching = (await rowsOf(accountant.token, 'stitching')).rows;
+    expect(stitching.find((r) => r.kind === 'receipts').lines[0]).toMatchObject({ received_unit: 'm', roms_metres: 412.5 });
+    expect(stitching.find((r) => r.kind === 'challan').lines[0].received_unit).toBeNull();
+    // The bill window's delivery lines carry it too.
+    expect((await get(accountant.token, `records/${socks.id}`)).body.delivery_lines.map((l) => l.received_unit)).toEqual(['pcs', null]);
+  });
+
+  test('a socks line isn\'t sent without the pieces received; with them it is, and its history says so', async () => {
+    await load([receipt({ incoming_no: 'RQ', ...SOCKS }), receipt({ incoming_no: 'RQ' })]);
+    const [socks, plain] = (await rowsOf(accountant.token)).rows;
+    await billOn(socks.id, plain.id);
+
+    const none = await post(accountant.token, `records/${socks.id}/check`);
+    expect(none.status).toBe(409);
+    expect(none.body.message).toBe('Enter the pieces received in View/Attach bill');
+    expect((await post(accountant.token, `records/${socks.id}/check`, { received: { [socks.id]: 12.5 } })).body.message)
+      .toBe('The pieces received must be a whole number');
+    expect((await post(accountant.token, `records/${socks.id}/check`, { received: { [socks.id]: 0 } })).body.message)
+      .toBe('The pieces received must be a number above 0');
+
+    // Several lines at once: the socks line without a figure is skipped, the other goes.
+    const some = await post(accountant.token, 'check', { ids: [socks.id, plain.id] });
+    expect(some.body).toEqual({ checked: 1, skipped: [{ id: socks.id, reason: 'Enter the pieces received in View/Attach bill' }] });
+
+    const sent = await post(accountant.token, 'check', { ids: [socks.id], received: { [socks.id]: 3390 } });
+    expect(sent.body.checked).toBe(1);
+    expect(await one(socks.id)).toMatchObject({ status: 'with_purchase_head', received: { qty: 3390, unit: 'pcs' } });
+    expect((await one(plain.id)).received).toBeNull();
+    const h = (await history(accountant.token, socks.id)).body.find((e) => e.action_type === 'PURCHASE_CHECK');
+    expect(changesOf(h)).toEqual([
+      { field: 'Status', old: 'To check', new: 'With Purchase Head' },
+      { field: 'Received', old: null, new: '3,390 pcs' },
+    ]);
+  });
+
+  test('metres take 2 decimals; a recall keeps the figure for the next send, and a new one replaces it', async () => {
+    await load([receipt({ incoming_no: 'TG', ...TAGA })]);
+    const [taga] = (await rowsOf(accountant.token, 'stitching')).rows;
+    await billOn(taga.id);
+    expect((await post(accountant.token, `records/${taga.id}/check`, { received: { [taga.id]: 410.255 } })).body.message)
+      .toBe('The metres received take at most 2 decimals');
+    expect((await post(accountant.token, `records/${taga.id}/check`, { received: { [taga.id]: 410.25 } })).status).toBe(200);
+
+    expect((await post(accountant.token, 'recall', { items: [{ id: taga.id, from: 'with_purchase_head' }] })).body.recalled).toBe(1);
+    expect(await one(taga.id)).toMatchObject({ status: 'to_check', received: { qty: 410.25, unit: 'm' } });
+    // Sent again with no figure: the kept one goes, and the history has no change to it.
+    expect((await post(accountant.token, `records/${taga.id}/check`)).status).toBe(200);
+    const checks = (await history(accountant.token, taga.id)).body.filter((e) => e.action_type === 'PURCHASE_CHECK');
+    expect(checks).toHaveLength(2);
+    expect(changesOf(checks[0])).toEqual([{ field: 'Status', old: 'To check', new: 'With Purchase Head' }]);
+
+    await post(accountant.token, 'recall', { items: [{ id: taga.id, from: 'with_purchase_head' }] });
+    await post(accountant.token, `records/${taga.id}/check`, { received: { [taga.id]: 409 } });
+    expect((await one(taga.id)).received).toEqual({ qty: 409, unit: 'm' });
   });
 });
 
