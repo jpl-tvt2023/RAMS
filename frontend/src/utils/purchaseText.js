@@ -74,19 +74,6 @@ export function deliveryRuns(rows) {
 // "2,450" / "12.5" -- quantities and rates as ROMS shows them, no rounding away.
 export const numText = (v) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
 
-// A line's quantity in pieces (Qty (pcs)): socks and handkerchiefs are ordered
-// in dozens but counted in pieces on arrival, so 12 to the dozen; a line already
-// in pieces keeps its own; null where it isn't counted in pieces (metres, unknown).
-const DOZEN = new Set(['doz', 'dz', 'dzn', 'dozen', 'dozens']);
-const PIECES = new Set(['pcs', 'pc', 'nos', 'no', 'pieces']);
-export const pcsOf = (l) => {
-  if (l?.qty == null) return null;
-  const u = String(l.uom || '').trim().toLowerCase().replace(/\.$/, '');
-  if (DOZEN.has(u)) return Number(l.qty) * 12;
-  if (PIECES.has(u)) return Number(l.qty);
-  return null;
-};
-
 // What this person may do on a line. can: { check, purchase, accounts }.
 //   mayAttach: attach or remove files -- it is with the checker.
 //   maySend: send it for approval -- with the checker, and a bill attached

@@ -5,7 +5,7 @@ import Button from '../ui/Button';
 import FilesPanel from '../files/FilesPanel';
 import { getPurchaseRecord } from '../../api/purchases.api';
 import {
-  numText, pcsOf, statusOf, WITH_CHECKER, sentBackText, changedText,
+  numText, statusOf, WITH_CHECKER, sentBackText, changedText,
 } from '../../utils/purchaseText';
 import { formatDateTime } from '../../utils/formatters';
 import {
@@ -107,8 +107,8 @@ export default function CheckDialog({
                   )}
                 </th>
               )}
-              {['Billing / Challan', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Qty (pcs)', 'Files', 'Status'].map((h) => (
-                <th key={h} className={`${th} ${['Rate', 'Qty', 'Qty (pcs)'].includes(h) ? 'text-right' : ''}`}>{h}</th>
+              {['Billing / Challan', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Files', 'Status'].map((h) => (
+                <th key={h} className={`${th} ${['Rate', 'Qty'].includes(h) ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -135,7 +135,6 @@ export default function CheckDialog({
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.rate)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.qty)}</td>
                   <td className="px-3 py-2">{l.uom || '—'}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{numText(pcsOf(l))}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{l.files ? `${l.files} ${l.files === 1 ? 'file' : 'files'}` : '—'}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{statusOf(l.status).label}</td>
                 </tr>
