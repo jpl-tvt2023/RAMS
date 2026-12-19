@@ -1,7 +1,9 @@
 import {
   describe, test, expect, vi, beforeEach, afterEach,
 } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import {
+  act, render, screen, within, waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CameraDialog from '../CameraDialog';
 import { cameraTrouble, bytesOf } from '../../../utils/camera';
@@ -133,6 +135,76 @@ describe('the camera', () => {
   test('no camera API at all points to Upload', async () => {
     const { dialog } = open();
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('This browser can’t open the camera here. Use Upload');
+  });
+
+  // Built for a phone (the user, 2026-12-20): pages wait here until Upload, so
+  // closing with any asks first -- the cross, Esc, or the phone's Back.
+  test('closing with pages taken asks before throwing them away', async () => {
+    fakeCamera();
+    const { dialog, onClose } = open();
+    const user = userEvent.setup();
+    await user.click(await within(dialog).findByRole('button', { name: /Take photo/ }));
+    await user.click(await within(dialog).findByRole('button', { name: /Add another page/ }));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close the camera' }));
+    const ask = within(dialog).getByRole('alertdialog', { name: 'Discard the pages?' });
+    expect(ask).toHaveTextContent('Discard 1 page?');
+    await user.click(within(ask).getByRole('button', { name: 'Keep them' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(track.stop).toHaveBeenCalled();
+  });
+
+  test('the phone\'s Back closes the camera, not the page -- asking first when pages are taken', async () => {
+    fakeCamera();
+    const { dialog, onClose } = open();
+    const user = userEvent.setup();
+    await user.click(await within(dialog).findByRole('button', { name: /Take photo/ }));
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(within(dialog).getByRole('alertdialog', { name: 'Discard the pages?' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); }); // Back again: discard
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('with no pages, Back just closes', async () => {
+    fakeCamera();
+    const { dialog, onClose } = open();
+    await within(dialog).findByRole('button', { name: /Take photo/ });
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('where the camera won\'t open, a photo from the phone\'s camera app becomes a page', async () => {
+    fakeCamera({ fail: 'NotAllowedError' });
+    const close = vi.fn();
+    globalThis.createImageBitmap = vi.fn(async () => ({ width: 3000, height: 4000, close }));
+    try {
+      const { dialog, onDone } = open();
+      const user = userEvent.setup();
+      expect(await within(dialog).findByRole('button', { name: /Use phone.s camera app/ })).toBeInTheDocument();
+      await user.upload(within(dialog).getByLabelText('Photo from the camera app'), new File([JPEG], 'IMG_1.jpg', { type: 'image/jpeg' }));
+      expect(await within(dialog).findByRole('img', { name: 'Page 1' })).toBeInTheDocument();
+      expect(createImageBitmap).toHaveBeenCalledWith(expect.any(File), { imageOrientation: 'from-image' });
+      expect(close).toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: /Upload \(1 page\)/ }));
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+      expect(new TextDecoder('latin1').decode(await bytesOf(onDone.mock.calls[0][0]))).toContain('/Count 1');
+    } finally {
+      delete globalThis.createImageBitmap;
+    }
+  });
+
+  test('Choose a file instead, when the page offers it', async () => {
+    fakeCamera({ fail: 'NotFoundError' });
+    const onUploadInstead = vi.fn();
+    render(<CameraDialog what="Payment 1543" onDone={vi.fn()} onClose={vi.fn()} onUploadInstead={onUploadInstead} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Choose a file instead/ }));
+    expect(onUploadInstead).toHaveBeenCalled();
   });
 
   test('each reason in plain words', () => {
