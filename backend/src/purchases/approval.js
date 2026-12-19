@@ -113,6 +113,30 @@ async function fileCount(tx, id) {
   return Number(n);
 }
 
+// What was received, on socks (pcs) and taga (m) lines (the user, 2026-12-19):
+// the checker enters it from the bill, and the line isn't sent without it.
+const RECEIVED_WORDS = { pcs: 'pieces', m: 'metres' };
+const receivedText = (qty, unit) => (qty == null ? null
+  : `${Number(qty).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${unit || ''}`.trim());
+
+// The ids -> figures the checker entered ({ [id]: qty }), else none.
+const receivedMap = (received) => (received && typeof received === 'object' && !Array.isArray(received) ? received : {});
+
+// The figure to save on a line that needs one: the one entered now, else the
+// one kept from an earlier send (a recall or a send back keeps it) when it is
+// in the same unit. { qty } or { reason }.
+function receivedFor(r, unit, given) {
+  const words = RECEIVED_WORDS[unit];
+  const kept = r.received_qty != null && r.received_unit === unit ? r.received_qty : null;
+  const raw = given == null || given === '' ? kept : given;
+  if (raw == null) return { reason: `Enter the ${words} received in View/Attach bill` };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return { reason: `The ${words} received must be a number above 0` };
+  if (unit === 'pcs' && !Number.isInteger(n)) return { reason: 'The pieces received must be a whole number' };
+  if (unit === 'm' && Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) return { reason: 'The metres received take at most 2 decimals' };
+  return { qty: n };
+}
+
 const noteOf = (note) => {
   const text = String(note ?? '').trim();
   if (text.length > NOTE_MAX) throw fail(400, `Keep the note to ${NOTE_MAX} characters`);
@@ -120,24 +144,35 @@ const noteOf = (note) => {
 };
 
 // The bill check on one record, inside the caller's transaction: null when
-// saved, else why it couldn't be (in words for the page).
-async function checkOne(tx, id, user, text) {
-  const [r] = await rowsOf(tx, 'SELECT id, kind, status FROM purchase_records WHERE id = ?', [Number(id) || 0]);
+// saved, else why it couldn't be (in words for the page). given: the figure
+// entered as received, on a socks or taga line.
+async function checkOne(tx, id, user, text, given) {
+  const [r] = await rowsOf(tx, 'SELECT id, kind, status, received_qty, received_unit FROM purchase_records WHERE id = ?', [Number(id) || 0]);
   if (!r) return { status: 404, reason: 'That purchase record isn’t in RAMS' };
   if (!WITH_CHECKER.includes(r.status)) return { status: 409, reason: notNow(r.status) };
   const lines = await currentLines(tx, r.id);
   if (!lines.length) return { status: 409, reason: 'This line was removed in ROMS' };
   if (!(await fileCount(tx, r.id))) return { status: 409, reason: NO_FILE_SEND };
+  const unit = lines[0].received_unit || null;
+  let qty = null;
+  if (unit) {
+    const got = receivedFor(r, unit, given);
+    if (got.reason) return { status: 409, reason: got.reason };
+    qty = got.qty;
+  }
   const res = await tx.execute({
     sql: `UPDATE purchase_records
              SET status = 'with_purchase_head', checked_by = ?, checked_at = datetime('now'), check_note = ?, snapshot = ?,
+                 received_qty = ?, received_unit = ?,
                  purchase_approved_by = NULL, purchase_approved_at = NULL, accounts_approved_by = NULL, accounts_approved_at = NULL,
                  sent_back_by = NULL, sent_back_at = NULL, sent_back_step = NULL, sent_back_reason = NULL,
                  changed_at = NULL, changes = NULL, updated_at = datetime('now')
            WHERE id = ? AND status = ?`,
-    args: [user.id, text || null, JSON.stringify(snapshotOf(lines)), r.id, r.status],
+    args: [user.id, text || null, JSON.stringify(snapshotOf(lines)), qty, unit, r.id, r.status],
   });
   if (!res.rowsAffected) return { status: 409, reason: 'Someone changed this record just now — open it again' };
+  const was = receivedText(r.received_qty, r.received_unit);
+  const now = receivedText(qty, unit);
   await logAction({
     client: tx,
     userId: user.id,
@@ -145,16 +180,22 @@ async function checkOne(tx, id, user, text) {
     description: `Bill check saved — ${recordLabel(r.kind, lines)}${text ? `. Note: ${text}` : ''}`,
     entityType: 'purchase_records',
     entityId: r.id,
-    changes: [{ field: 'Status', old: STATUS_WORDS[r.status], new: STATUS_WORDS.with_purchase_head }],
+    changes: [
+      { field: 'Status', old: STATUS_WORDS[r.status], new: STATUS_WORDS.with_purchase_head },
+      ...(was !== now ? [{ field: 'Received', old: was, new: now }] : []),
+    ],
   });
   return null;
 }
 
-/** Saves the bill check on one record: it goes to the Purchase Head. */
-async function saveCheck(db, id, user, { note } = {}) {
+/**
+ * Saves the bill check on one record: it goes to the Purchase Head.
+ * received: { [id]: qty }, what was received on a socks or taga line.
+ */
+async function saveCheck(db, id, user, { note, received } = {}) {
   const text = noteOf(note);
   return inTx(db, async (tx) => {
-    const why = await checkOne(tx, id, user, text);
+    const why = await checkOne(tx, id, user, text, receivedMap(received)[Number(id)]);
     if (why) throw fail(why.status, why.reason);
     return { id: Number(id), status: 'with_purchase_head' };
   });
@@ -163,10 +204,13 @@ async function saveCheck(db, id, user, { note } = {}) {
 /**
  * Saves the bill check on several records at once (the lines of one delivery
  * the checker ticked), with the same note -- each its own history row. Those
- * the checker doesn't have are skipped with the reason. { checked, skipped }
+ * the checker doesn't have are skipped with the reason, and so are socks and
+ * taga lines with no figure received. received: { [id]: qty }.
+ * { checked, skipped }
  */
-async function saveChecks(db, ids, user, { note } = {}) {
+async function saveChecks(db, ids, user, { note, received } = {}) {
   const text = noteOf(note);
+  const given = receivedMap(received);
   const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   if (!list.length) throw fail(400, 'Choose the lines to check');
   if (list.length > APPROVE_MAX) throw fail(400, `Check at most ${APPROVE_MAX} lines at a time`);
@@ -174,7 +218,7 @@ async function saveChecks(db, ids, user, { note } = {}) {
     const skipped = [];
     let checked = 0;
     for (const id of list) {
-      const why = await checkOne(tx, id, user, text);
+      const why = await checkOne(tx, id, user, text, given[id]);
       if (why) skipped.push({ id, reason: why.reason });
       else checked += 1;
     }

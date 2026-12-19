@@ -5,7 +5,7 @@ import Button from '../ui/Button';
 import FilesPanel from '../files/FilesPanel';
 import { getPurchaseRecord } from '../../api/purchases.api';
 import {
-  numText, statusOf, WITH_CHECKER, sentBackText, changedText,
+  numText, statusOf, WITH_CHECKER, sentBackText, changedText, receivedText, receivedProblem,
 } from '../../utils/purchaseText';
 import { formatDateTime } from '../../utils/formatters';
 import {
@@ -27,10 +27,14 @@ const th = `px-3 py-2 text-left font-semibold whitespace-nowrap ${HEAD_CELL}`;
  * ticked lines to the Purchase Head and locks their files -- each line keeping
  * its own files, history and approvals. A note kept by a recall is filled in.
  * A line never goes on without a file (the user, 2026-11-29): Send stays off
- * until every ticked line has its bill.
+ * until every ticked line has its bill. On socks (ordered in dozens) and taga
+ * the checker also enters what was received, from the bill -- pieces on socks,
+ * metres on taga, with ROMS's own metres beside it (2026-12-19) -- and Send
+ * stays off until every ticked one has it. A figure sent before is filled in.
  *
  * record: the list row it opened from. canEdit: purchases.check.
- * onChanged: reload the page's list (files added or removed). onSave(ids, note).
+ * onChanged: reload the page's list (files added or removed).
+ * onSave(ids, note, received: { [id]: qty }).
  */
 export default function CheckDialog({
   record, canEdit, onChanged, onSave, onClose, saving,
@@ -38,9 +42,10 @@ export default function CheckDialog({
   const [note, setNote] = useState(() => record.draft_note || '');
   const [full, setFull] = useState(null); // the record with delivery_lines, once loaded
   const [ticked, setTicked] = useState(() => new Set([record.id]));
+  const [received, setReceived] = useState({}); // id -> what was typed as received
   const r = full || record;
   const lines = full?.delivery_lines || [{
-    id: record.id, status: record.status, files: record.files.length, ...(record.lines[0] || {}),
+    id: record.id, status: record.status, files: record.files.length, ...(record.lines[0] || {}), received: record.received,
   }];
   const open = (l) => WITH_CHECKER.includes(l.status);
   const others = lines.filter((l) => l.id !== record.id && open(l));
@@ -49,6 +54,13 @@ export default function CheckDialog({
   // The ticked lines still without a file: none of them can be sent yet.
   const filesOf = (id) => (id === record.id ? r.files.length : (lines.find((l) => l.id === id)?.files || 0));
   const bare = [...ticked].filter((id) => !filesOf(id));
+  // What was received, on the ticked socks and taga lines: typed here, else
+  // the figure sent before (kept by a recall or a send back).
+  const valueOf = (l) => received[l.id] ?? (l.received?.qty != null ? String(l.received.qty) : '');
+  const entering = (l) => editable && ticked.has(l.id) && open(l) && Boolean(l.received_unit);
+  const missing = lines.filter(entering).map((l) => ({ l, problem: receivedProblem(valueOf(l), l.received_unit) })).filter((m) => m.problem);
+  const anyToEnter = editable && lines.some((l) => open(l) && l.received_unit);
+  const save = () => onSave([...ticked], note.trim(), Object.fromEntries(lines.filter(entering).map((l) => [l.id, Number(valueOf(l))])));
 
   const load = async () => {
     try {
@@ -90,6 +102,9 @@ export default function CheckDialog({
       {editable && others.length > 0 && (
         <p className="text-xs text-gray-500 mb-2">One bill for several lines? Tick them: the file goes on every ticked line, and so does Send for approval. Each line is still approved on its own.</p>
       )}
+      {anyToEnter && (
+        <p className="text-xs text-gray-500 mb-2">Under Received, enter what came, from the bill: pieces on socks, metres on taga.</p>
+      )}
       <div className={`border border-gray-200 rounded-lg ${TABLE_BOX} ${IN_POPUP}`}>
         <table className="w-full text-sm">
           <thead className={STICKY_HEAD}>
@@ -107,8 +122,8 @@ export default function CheckDialog({
                   )}
                 </th>
               )}
-              {['Billing / Challan', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Files', 'Status'].map((h) => (
-                <th key={h} className={`${th} ${['Rate', 'Qty'].includes(h) ? 'text-right' : ''}`}>{h}</th>
+              {['Billing / Challan', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Files', 'Status'].map((h) => (
+                <th key={h} className={`${th} ${['Rate', 'Qty', 'Received'].includes(h) ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
           </thead>
@@ -135,6 +150,24 @@ export default function CheckDialog({
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.rate)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.qty)}</td>
                   <td className="px-3 py-2">{l.uom || '—'}</td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    {entering(l) ? (
+                      <span className="inline-flex items-center gap-1">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step={l.received_unit === 'pcs' ? 1 : 0.01}
+                          aria-label={`${l.received_unit === 'pcs' ? 'Pieces' : 'Metres'} received: ${l.article || 'this line'}`}
+                          value={valueOf(l)}
+                          onChange={(e) => setReceived((m) => ({ ...m, [l.id]: e.target.value }))}
+                          className="w-24 px-2 py-1 border border-gray-200 rounded text-right tabular-nums font-normal focus:outline-none focus:ring-2 focus:ring-brand/30"
+                        />
+                        <span className="text-xs text-gray-500">{l.received_unit}</span>
+                      </span>
+                    ) : <span className="tabular-nums">{receivedText(l.received)}</span>}
+                    {l.roms_metres != null && <span className="block text-xs text-gray-500 font-normal">ROMS: {numText(l.roms_metres)} m</span>}
+                  </td>
                   <td className="px-3 py-2 whitespace-nowrap">{l.files ? `${l.files} ${l.files === 1 ? 'file' : 'files'}` : '—'}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{statusOf(l.status).label}</td>
                 </tr>
@@ -188,12 +221,19 @@ export default function CheckDialog({
                 : `${bare.length} of the ticked lines ${bare.length === 1 ? 'has' : 'have'} no bill yet. Attach it, or untick ${bare.length === 1 ? 'that line' : 'them'}: a line is never sent for approval without one.`}
             </p>
           )}
+          {missing.length > 0 && (
+            <p className="text-sm text-gray-800 mt-2" role="status">
+              {missing.length === 1
+                ? `${missing[0].problem}${lines.length > 1 ? ` on ${missing[0].l.article || 'the ticked line'}` : ''}, under Received.`
+                : `Enter what was received on ${missing.length} ticked lines, under Received: pieces on socks, metres on taga.`}
+            </p>
+          )}
         </>
       )}
       <div className="flex gap-3 justify-end mt-4">
         <Button variant="ghost" onClick={onClose} disabled={saving}>Close</Button>
         {editable && (
-          <Button onClick={() => onSave([...ticked], note.trim())} loading={saving} disabled={bare.length > 0}>
+          <Button onClick={save} loading={saving} disabled={bare.length > 0 || missing.length > 0}>
             {ticked.size === 1 ? 'Send for approval' : `Send ${ticked.size} lines for approval`}
           </Button>
         )}

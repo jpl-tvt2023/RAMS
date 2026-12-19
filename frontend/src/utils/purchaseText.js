@@ -74,10 +74,30 @@ export function deliveryRuns(rows) {
 // "2,450" / "12.5" -- quantities and rates as ROMS shows them, no rounding away.
 export const numText = (v) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
 
+// What was received (the user, 2026-12-19): on socks, ordered in dozens, the
+// checker enters the pieces received; on fabric in taga, the metres. The
+// server says which lines (line.received_unit: 'pcs' | 'm' | null) and keeps
+// the figure on the record (received: { qty, unit }).
+export const RECEIVED_WORDS = { pcs: 'pieces', m: 'metres' };
+export const receivedText = (received) => (received?.qty == null ? '—' : `${numText(received.qty)} ${received.unit || ''}`.trim());
+// "3,390" / "12.75" typed in: the number, else why it won't do (null when it's fine).
+export const receivedProblem = (value, unit) => {
+  const words = RECEIVED_WORDS[unit];
+  if (value == null || String(value).trim() === '') return `Enter the ${words} received`;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return `The ${words} received must be a number above 0`;
+  if (unit === 'pcs' && !Number.isInteger(n)) return 'The pieces received must be a whole number';
+  if (unit === 'm' && Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) return 'The metres received take at most 2 decimals';
+  return null;
+};
+// A socks or taga line with no figure received yet: it can't be sent.
+export const needsReceived = (r) => Boolean(r.lines?.[0]?.received_unit) && r.received?.qty == null;
+
 // What this person may do on a line. can: { check, purchase, accounts }.
 //   mayAttach: attach or remove files -- it is with the checker.
 //   maySend: send it for approval -- with the checker, and a bill attached
-//     (the user, 2026-11-29: a line never goes on with no file).
+//     (the user, 2026-11-29: a line never goes on with no file), and on socks
+//     and taga the figure received (2026-12-19), entered in the bill window.
 //   mayApprove: approve it -- it waits for a step this person holds, with a bill.
 //   mayRecall: take back the last step before the next person acts on it --
 //     from the Purchase Head (a checker), or the Purchase Head's own approval
@@ -88,7 +108,7 @@ export const numText = (v) => (v == null ? '—' : Number(v).toLocaleString('en-
 const removed = (r) => r.status === 'removed' || Boolean(r.lines?.[0]?.removed);
 export const hasBill = (r) => (r.files?.length || 0) > 0;
 export const mayAttach = (r, can) => Boolean(can.check) && WITH_CHECKER.includes(r.status) && !removed(r);
-export const maySend = (r, can) => mayAttach(r, can) && hasBill(r);
+export const maySend = (r, can) => mayAttach(r, can) && hasBill(r) && !needsReceived(r);
 export const mayApprove = (r, can) => {
   const step = stepOf(r.status);
   return hasBill(r) && ((step === 'purchase' && Boolean(can.purchase)) || (step === 'accounts' && Boolean(can.accounts)));

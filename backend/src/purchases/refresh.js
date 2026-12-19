@@ -35,7 +35,7 @@ const LEASE_MINUTES = 2;
 const BATCH = 400;
 
 const RECEIPT_COLS = ['id', 'line_id', 'po_id', 'company_id', 'company_name', 'vendor_id', 'vendor_name', 'category', 'item_name',
-  'variant', 'po_rate', 'unit_metric', 'received_qty', 'received_rate', 'bill_no', 'incoming_prefix', 'incoming_no', 'stage',
+  'variant', 'po_rate', 'unit_metric', 'received_qty', 'qty_in_metres', 'received_rate', 'bill_no', 'incoming_prefix', 'incoming_no', 'stage',
   'warehouse_name', 'goes_to_stitching', 'created_at', 'updated_at'];
 const CHALLAN_COLS = ['id', 'challan_no', 'challan_line_no', 'party_name', 'from_stage', 'to_stage', 'parent_src', 'parent_id',
   'incoming_prefix', 'incoming_no', 'origin_receipt_id', 'po_id', 'company_id', 'company_name', 'vendor_id', 'vendor_name',

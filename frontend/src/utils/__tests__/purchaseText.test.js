@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   notesOf, maySend, mayAttach, mayApprove, mayRecall, maySendBack, QUEUES, isTab, rowFill,
+  receivedText, receivedProblem, needsReceived,
 } from '../purchaseText';
 
 const base = {
@@ -105,5 +106,33 @@ describe('the five tabs and the two colours', () => {
     expect(rowFill(rec({ status: 'with_purchase_head', sent_back: { step: 'accounts', reason: 'x' } }))).toBe('bg-red-50');
     expect(rowFill(rec({ status: 'to_check', changed: { changes: [] } }))).toBe('');
     expect(rowFill(rec())).toBe('');
+  });
+});
+
+describe('what was received: pieces on socks, metres on taga', () => {
+  const socks = (over) => rec({ lines: [{ key: 'r1', received_unit: 'pcs' }], files: [{ id: 1 }], ...over });
+  const checker = { check: true };
+
+  test('the figure reads with its unit, and a blank one is a dash', () => {
+    expect(receivedText({ qty: 3390, unit: 'pcs' })).toBe('3,390 pcs');
+    expect(receivedText({ qty: 410.25, unit: 'm' })).toBe('410.25 m');
+    expect(receivedText(null)).toBe('—');
+  });
+
+  test('pieces are whole and above 0; metres take 2 decimals', () => {
+    expect(receivedProblem('', 'pcs')).toBe('Enter the pieces received');
+    expect(receivedProblem('0', 'pcs')).toBe('The pieces received must be a number above 0');
+    expect(receivedProblem('12.5', 'pcs')).toBe('The pieces received must be a whole number');
+    expect(receivedProblem('3390', 'pcs')).toBeNull();
+    expect(receivedProblem('410.255', 'm')).toBe('The metres received take at most 2 decimals');
+    expect(receivedProblem('410.25', 'm')).toBeNull();
+  });
+
+  test('a socks or taga line is sent only with its figure; other lines never ask', () => {
+    expect(needsReceived(socks())).toBe(true);
+    expect(maySend(socks(), checker)).toBe(false);
+    expect(needsReceived(socks({ received: { qty: 3390, unit: 'pcs' } }))).toBe(false);
+    expect(maySend(socks({ received: { qty: 3390, unit: 'pcs' } }), checker)).toBe(true);
+    expect(needsReceived(rec())).toBe(false);
   });
 });

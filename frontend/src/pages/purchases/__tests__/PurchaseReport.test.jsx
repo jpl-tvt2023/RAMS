@@ -191,7 +191,55 @@ describe('Purchase Reports', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Send 2 lines for approval' })).toBeEnabled());
     expect(within(dialog).queryByText(/no bill yet/)).not.toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Send 2 lines for approval' }));
-    expect(purchases.saveBillChecks).toHaveBeenCalledWith([1, 2], 'Matches the PO');
+    expect(purchases.saveBillChecks).toHaveBeenCalledWith([1, 2], 'Matches the PO', {});
+  });
+
+  test('socks want the pieces received and taga the metres, before Send; the table shows them, with ROMS\'s metres', async () => {
+    const SOCKS = { received_unit: 'pcs', uom: 'doz', qty: 283, article: 'Socks - Ankle Crown Black' };
+    const rows = [
+      rec({ lines: [line(SOCKS)], files: BILL, label: 'Incoming 01/july (Shree Socks) — Socks - Ankle Crown Black' }),
+      rec({ id: 2, lines: [line({ key: 'r2', article: 'Caps', qty: 10 })], files: BILL, label: 'Incoming 01/july (Shree Socks) — Caps' }),
+      one(3, 'TG-1', {
+        status: 'with_purchase_head', files: BILL, received: { qty: 410.25, unit: 'm' },
+        lines: [line({ key: 'r3', incoming: 'TG-1', article: 'Handkerchief - Bundle Fabric', uom: 'taga', qty: 7, received_unit: 'm', roms_metres: 412.5 })],
+      }),
+    ];
+    purchases.getPurchaseRecords.mockResolvedValue(answer(rows));
+    purchases.getPurchaseRecord.mockResolvedValue({
+      ...rows[0],
+      delivery_lines: [
+        { id: 1, status: 'to_check', files: 1, received: null, ...line(SOCKS) },
+        { id: 2, status: 'to_check', files: 1, received: null, ...line({ article: 'Caps', qty: 10 }) },
+      ],
+    });
+    purchases.saveBillChecks.mockResolvedValue({ checked: 1, skipped: [] });
+    const u = userEvent.setup();
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user: ACCOUNTANT });
+    await screen.findByText('01/july');
+
+    // The table: what was received, and ROMS's own metres on taga.
+    expect(screen.getByRole('columnheader', { name: 'Received' })).toBeInTheDocument();
+    expect(within(rowOf('TG-1')).getByText('410.25 m')).toBeInTheDocument();
+    expect(within(rowOf('TG-1')).getByText('ROMS: 412.5 m')).toBeInTheDocument();
+    // A socks line with a bill but no pieces can't go from the page: it says why.
+    await u.click(screen.getByRole('checkbox', { name: 'Select Incoming 01/july (Shree Socks) — Socks - Ankle Crown Black' }));
+    expect(screen.getByText(/1 ticked line needs what was received/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Send 1 for approval/ })).not.toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'View/Attach bill: Incoming 01/july (Shree Socks) — Socks - Ankle Crown Black' }));
+    const dialog = screen.getByRole('dialog', { name: 'Bill check — Incoming 01/july (Shree Socks)' });
+    await within(dialog).findByText('Caps');
+    // Only the socks line asks, and Send waits for it.
+    const pieces = within(dialog).getByRole('spinbutton', { name: 'Pieces received: Socks - Ankle Crown Black' });
+    expect(within(dialog).getAllByRole('spinbutton')).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Send for approval' })).toBeDisabled();
+    expect(within(dialog).getByText('Enter the pieces received on Socks - Ankle Crown Black, under Received.')).toBeInTheDocument();
+    await u.type(pieces, '3390.5');
+    expect(within(dialog).getByText(/The pieces received must be a whole number/)).toBeInTheDocument();
+    await u.clear(pieces);
+    await u.type(pieces, '3390');
+    await u.click(within(dialog).getByRole('button', { name: 'Send for approval' }));
+    expect(purchases.saveBillChecks).toHaveBeenCalledWith([1], '', { 1: 3390 });
   });
 
   test('the checker ticks lines and sends together only those with a bill; a sent line can be recalled', async () => {
@@ -209,7 +257,7 @@ describe('Purchase Reports', () => {
     await u.click(screen.getByRole('button', { name: 'Send 1 for approval' }));
     const send = screen.getByRole('dialog', { name: 'Send this line for approval?' });
     await u.click(within(send).getByRole('button', { name: 'Send for approval' }));
-    await waitFor(() => expect(purchases.saveBillChecks).toHaveBeenCalledWith([1], ''));
+    await waitFor(() => expect(purchases.saveBillChecks).toHaveBeenCalledWith([1], '', undefined));
 
     await u.click(within(rowOf('IN-2')).getByRole('button', { name: /^Recall: / }));
     const recall = screen.getByRole('dialog', { name: 'Recall this line?' });
@@ -270,6 +318,15 @@ describe('Purchase Reports', () => {
     expect(screen.getByRole('tab', { name: /^To check/ })).toHaveAttribute('aria-selected', 'true');
     expect(within(rowOf('IN-8')).getByText('Changes were made in ROMS: Socks, PO 002: Qty: 103 → 100')).toBeInTheDocument();
     expect(rowOf('IN-8').className).not.toMatch(/bg-(green|red)-50/);
+  });
+
+  test('an Incoming No that isn\'t a number is amber with a warning to correct it in ROMS; a number is plain', async () => {
+    purchases.getPurchaseRecords.mockResolvedValue(answer([rec({ bad_incoming: true }), one(9, '349', { bad_incoming: false })]));
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user: VIEWER });
+    const bad = await screen.findByTitle(/This Incoming No isn't a number/);
+    expect(bad).toHaveTextContent('01/july');
+    expect(bad.className).toMatch(/text-amber-700/);
+    expect(screen.getByText('349').closest('[title]')).toBeNull();
   });
 
   test('a head can change their mind: Send back under their green approval, even once the line is approved', async () => {

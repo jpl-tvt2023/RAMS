@@ -129,6 +129,7 @@ const SELECT_RECORD = `
     LEFT JOIN users sb ON sb.id = r.sent_back_by`;
 
 const stamp = (by, name, at) => (at ? { by: by == null ? null : Number(by), name: name ?? null, at } : null);
+const receivedOf = (r) => (r.received_qty == null ? null : { qty: Number(r.received_qty), unit: r.received_unit || null });
 const uniq = (list) => [...new Set(list.filter((v) => v != null && v !== ''))];
 
 // One record (one line) for the page. A removed record shows its line as it
@@ -152,6 +153,9 @@ function shape(r, lines, files, last) {
     incoming: uniq(shown.map((l) => l.incoming))[0] || null,
     // A receipt with no Incoming No, which ROMS should have (not one sold straight on).
     no_incoming: r.kind === 'receipts' && !first.removed && !first.incoming && first.stage !== 'Third Party',
+    // An Incoming No that isn't a number (an old one, from before ROMS took
+    // digits only), to be corrected in ROMS.
+    bad_incoming: !first.removed && Boolean(first.bad_incoming),
     billing: uniq(shown.map((l) => l.billing)),
     vendor: first.vendor ?? null,
     party: first.party ?? null,
@@ -161,6 +165,8 @@ function shape(r, lines, files, last) {
     check: r.checked_at ? { ...stamp(r.checked_by, r.checked_by_name, r.checked_at), note: r.check_note || null } : null,
     // The note of a send that was recalled: kept for the next send.
     draft_note: !r.checked_at && r.check_note ? r.check_note : null,
+    // What the checker entered as received, on socks (pcs) and taga (m) lines.
+    received: receivedOf(r),
     purchase_approval: stamp(r.purchase_approved_by, r.purchase_approved_by_name, r.purchase_approved_at),
     accounts_approval: stamp(r.accounts_approved_by, r.accounts_approved_by_name, r.accounts_approved_at),
     sent_back: r.sent_back_at ? { ...stamp(r.sent_back_by, r.sent_back_by_name, r.sent_back_at), step: r.sent_back_step, reason: r.sent_back_reason } : null,
@@ -227,9 +233,10 @@ async function listRecords(client, pageName, query, today = todayIst()) {
 }
 
 // The lines of a record's delivery, for the bill check's ticks: each one's
-// record id, status, figures and file count, in ROMS's order.
+// record id, status, figures and file count, in ROMS's order, and on socks
+// and taga lines the unit to enter what was received in, and what was entered.
 async function deliveryLines(client, rec) {
-  const others = await rowsOf(client, `SELECT r.id, r.status, r.kind FROM purchase_records r
+  const others = await rowsOf(client, `SELECT r.id, r.status, r.kind, r.received_qty, r.received_unit FROM purchase_records r
                                         WHERE r.id = ? OR (r.page = ? AND r.delivery_key = ?) ORDER BY r.first_at, r.id`, [rec.id, rec.page, rec.delivery.key]);
   const ids = others.map((o) => Number(o.id));
   const [lines, fileCounts] = await Promise.all([
@@ -242,6 +249,7 @@ async function deliveryLines(client, rec) {
     const l = (lines.get(id) || [])[0] || {};
     return {
       id, status: o.status, article: l.article ?? null, billing: l.billing ?? null, po: l.po ?? null, qty: l.qty ?? null, uom: l.uom ?? null, rate: l.rate ?? null, files: files.get(id) || 0,
+      received_unit: l.received_unit ?? null, roms_metres: l.roms_metres ?? null, received: receivedOf(o),
     };
   });
 }
