@@ -82,7 +82,8 @@ describe('Purchase Reports', () => {
     expect(screen.getByText('01/july').closest('td')).toHaveAttribute('rowspan', '2');
     expect(screen.getByText('2 lines')).toBeInTheDocument();
     expect(screen.getByText('Socks - Black').closest('tr')).toBeInTheDocument();
-    expect(screen.getByText('57').closest('tr')).not.toBe(rowOf('01/july'));
+    // 57 pcs shows under both Qty and Qty (pcs): the first is the Qty cell.
+    expect(screen.getAllByText('57')[0].closest('tr')).not.toBe(rowOf('01/july'));
 
     expect(rowOf('IN-3').className).toMatch(/bg-green-50/);
     expect(rowOf('IN-4').className).toMatch(/bg-red-50/);
@@ -137,6 +138,7 @@ describe('Purchase Reports', () => {
     const dialog = screen.getByRole('dialog', { name: 'Bill — Incoming IN-2 (Shree Socks)' });
     expect(await within(dialog).findByText(/^Sent for approval by Asha, .*: “Matches the PO”$/)).toBeInTheDocument();
     expect(within(dialog).getByText('bill-IN-2.pdf')).toBeInTheDocument();
+    expect(within(dialog).getByRole('columnheader', { name: 'Qty (pcs)' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Note (optional)')).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Send/ })).not.toBeInTheDocument();
@@ -317,6 +319,8 @@ describe('Purchase Reports', () => {
     expect(await screen.findByText('Stitching → Warehouse')).toBeInTheDocument();
     expect(lastParams()).toMatchObject({ status: 'with_accounts_head' });
     expect(screen.getByText('Mahakali creation')).toBeInTheDocument();
+    // 1,700 dozen handkerchiefs counted in pieces: 12 to the dozen.
+    expect(within(rowOf('PCL151')).getByText('20,400')).toBeInTheDocument();
     expect(within(rowOf('PCL151')).getByText('Approved by Pia')).toBeInTheDocument();
     expect(within(rowOf('PCL151')).getByText('Pending approval')).toBeInTheDocument();
     expect(within(rowOf('PCL151')).getByRole('button', { name: 'Approve' })).toBeInTheDocument();

@@ -18,7 +18,7 @@ import { PERM } from '../../utils/roles';
 import { formatDate, formatDateTime, currentMonthIst } from '../../utils/formatters';
 import { downloadTable } from '../../utils/download';
 import {
-  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, SENT_BACK_TO, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall,
+  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, SENT_BACK_TO, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall, pcsOf,
 } from '../../utils/purchaseText';
 
 // Purchase Reports -> Warehouse (/purchases/warehouse) and Stitching
@@ -159,6 +159,7 @@ export default function PurchaseReport({ page }) {
         ['Date', (r) => (line(r).date ? formatDate(line(r).date) : '')], ['Billing / Challan', (r) => line(r).billing || ''],
         ['From → to', (r) => (line(r).from_stage ? `${line(r).from_stage} → ${line(r).to_stage}` : '')], ['PO', (r) => line(r).po || ''],
         ['Article', (r) => line(r).article || ''], ['Rate', (r) => line(r).rate ?? ''], ['Qty', (r) => line(r).qty ?? ''], ['UOM', (r) => line(r).uom || ''],
+        ['Qty (pcs)', (r) => pcsOf(line(r)) ?? ''],
         ['Files', (r) => r.files.map((f) => f.name).join('; ')],
         ['Bill check by', (r) => r.check?.name || ''], ['Bill check at', (r) => (r.check ? formatDateTime(r.check.at) : '')],
         ['Purchase Head', (r) => approvalText(r, 'purchase')], ['Accountant Head', (r) => approvalText(r, 'accounts')],

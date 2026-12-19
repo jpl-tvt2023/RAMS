@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  notesOf, maySend, mayAttach, mayApprove, mayRecall, maySendBack, QUEUES, isTab, rowFill,
+  notesOf, maySend, mayAttach, mayApprove, mayRecall, maySendBack, QUEUES, isTab, rowFill, pcsOf,
 } from '../purchaseText';
 
 const base = {
@@ -105,5 +105,17 @@ describe('the five tabs and the two colours', () => {
     expect(rowFill(rec({ status: 'with_purchase_head', sent_back: { step: 'accounts', reason: 'x' } }))).toBe('bg-red-50');
     expect(rowFill(rec({ status: 'to_check', changed: { changes: [] } }))).toBe('');
     expect(rowFill(rec())).toBe('');
+  });
+});
+
+describe('Qty (pcs): dozens counted in pieces', () => {
+  test('12 to the dozen, pieces as they are, nothing for metres', () => {
+    expect(pcsOf({ qty: 283, uom: 'doz' })).toBe(3396);
+    expect(pcsOf({ qty: 1700, uom: 'dz' })).toBe(20400);
+    expect(pcsOf({ qty: 2.5, uom: 'Doz.' })).toBe(30);
+    expect(pcsOf({ qty: 103, uom: 'pcs' })).toBe(103);
+    expect(pcsOf({ qty: 60, uom: 'm' })).toBeNull();
+    expect(pcsOf({ qty: null, uom: 'doz' })).toBeNull();
+    expect(pcsOf({ qty: 5 })).toBeNull();
   });
 });

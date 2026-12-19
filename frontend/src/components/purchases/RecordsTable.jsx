@@ -8,7 +8,7 @@ import { LastUpdatedCell } from '../shared/LastUpdated';
 import { HistoryButton } from '../shared/HistoryDrawer';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import {
-  rowFill, numText, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
+  rowFill, numText, pcsOf, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
 } from '../../utils/purchaseText';
 
 const TONE = { muted: 'text-gray-500', plain: 'text-gray-700', red: 'text-red-700 font-medium' };
@@ -37,7 +37,7 @@ export default function RecordsTable({
   const selectable = rows.some(tickable);
   const head = [
     ...(selectable ? [{ label: '', className: 'w-10' }] : []),
-    'Incoming', 'Date', 'Billing / Challan', 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM',
+    'Incoming', 'Date', 'Billing / Challan', 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM', { label: 'Qty (pcs)', right: true },
     'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Actions',
   ];
   return (
@@ -101,6 +101,7 @@ export default function RecordsTable({
               <td className={`${num} ${gone}`}>{numText(l.rate)}</td>
               <td className={`${num} ${gone}`}>{numText(l.qty)}</td>
               <td className={`${td} ${gone}`}>{l.uom || '—'}</td>
+              <td className={`${num} ${gone}`}>{numText(pcsOf(l))}</td>
               <td className={td}>
                 <LastUpdatedCell
                   name={r.check?.name}

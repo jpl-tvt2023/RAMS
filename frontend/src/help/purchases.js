@@ -143,7 +143,7 @@ export const purchasesStitchingHelp = {
   area: 'Purchase Reports',
   title: 'Purchase Reports — Stitching',
   who: WHO,
-  summary: 'Fabric and other goods that go through Stitching. Two kinds of line, each a row with its own files, bill check and approvals: each line ROMS books in against an outbound PO (listed under its Incoming No; Billing is the Bill No), and each line of a challan that hands goods from one stage to the next (Billing is the Challan No, with the stages under it, for example Processing → Stitching). On a challan the Rate and Qty are in the same unit: metres out of Processing, dozens after it.',
+  summary: 'Fabric and other goods that go through Stitching. Two kinds of line, each a row with its own files, bill check and approvals: each line ROMS books in against an outbound PO (listed under its Incoming No; Billing is the Bill No), and each line of a challan that hands goods from one stage to the next (Billing is the Challan No, with the stages under it, for example Processing → Stitching). On a challan the Rate and Qty are in the same unit: metres out of Processing, dozens after it. Qty (pcs) is the quantity in pieces: 12 to a dozen, blank for metres.',
   flows: FLOWS,
   faq: [
     { q: 'How are challans listed?', a: 'A challan’s lines sit together, and each line is checked and approved on its own. Tick them together in the View/Attach bill window when one challan covers them.' },

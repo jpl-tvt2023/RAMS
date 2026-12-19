@@ -339,7 +339,7 @@ A voucher **without a document is orange**, across the row, until one is added. 
   - The same Incoming No from another vendor is another delivery. A challan's lines are listed together the same way.
 - **Opening view:** the pages open on **this financial year and this month**. The *Financial year* and *Month* boxes, next to *Company*, change that, and *All months* shows the whole year.
 
-**The columns** come straight from ROMS: Incoming, Date (the day it was entered in ROMS, since ROMS keeps no other date for it), Billing/Challan, PO, Article, Rate, Qty and UOM. On a challan the rate and quantity are in the same unit: metres out of Processing, dozens after it. RAMS adds columns of its own:
+**The columns** come straight from ROMS: Incoming, Date (the day it was entered in ROMS, since ROMS keeps no other date for it), Billing/Challan, PO, Article, Rate, Qty and UOM. On a challan the rate and quantity are in the same unit: metres out of Processing, dozens after it. Next to UOM, **Qty (pcs)** gives the quantity in pieces, since socks and handkerchiefs are ordered in dozens but counted in pieces: 12 to a dozen, the same number for a line already in pieces, and blank for metres. RAMS adds columns of its own:
 
 | Column | What it is |
 |---|---|
