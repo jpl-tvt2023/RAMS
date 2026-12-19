@@ -106,6 +106,7 @@ export default function FileAdder({
           what={what}
           onClose={() => setCamera(false)}
           onDone={(file) => { setCamera(false); add([file]); }}
+          onUploadInstead={() => { setCamera(false); input.current?.click(); }}
         />
       )}
     </>
