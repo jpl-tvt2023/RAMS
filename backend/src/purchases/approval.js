@@ -12,14 +12,15 @@
 //   with_purchase_head --(Purchase Head approves)--> with_accounts_head
 //   with_accounts_head --(Accountant Head approves)--> approved
 //   Purchase Head sends back (at their step or later) --> to_check
-//   Accountant Head sends back (at their step or later) --> with_purchase_head
+//   Accountant Head sends back (at their step or later) --> to_check
 //   with_purchase_head --(recall: the checker takes it back)--> to_check
 //   with_accounts_head --(recall: the Purchase Head takes back their approval)--> with_purchase_head
 //
-// Sending back is the heads' "reject": the line goes to the queue before the
-// head who sent it, with the reason (sent_back_*, the red note) until the
-// person it went to sends it on. A head may send back a line they already
-// approved, even after the final approval. A recall undoes one's own step
+// Sending back is the heads' "reject": whichever head sends it, the line goes
+// straight back To check (the user, 2026-12-20), both approvals cleared, with
+// the reason (sent_back_*, the red note) until the checker sends it again. A
+// head may send back a line they already approved, even after the final
+// approval. A recall undoes one's own step
 // until the next person acts on it; an approved line is not recalled but sent
 // back. A change in ROMS after the bill check puts the line back To check,
 // with a note of what changed (refresh.js). A line never goes on without a
@@ -44,10 +45,6 @@ const STEPS = {
     from: 'with_accounts_head', to: 'approved', head: 'Accountant Head', by: 'accounts_approved_by', at: 'accounts_approved_at',
   },
 };
-
-// Where a head's send back puts the line: the queue before that head.
-const SEND_BACK_TO = { purchase: 'to_check', accounts: 'with_purchase_head' };
-const BACK_TO_WORDS = { to_check: 'the checker', with_purchase_head: 'the Purchase Head' };
 
 const NO_FILE_SEND = 'Attach the bill before sending it for approval';
 const NO_FILE_APPROVE = 'No bill attached — send it back to the checker to attach one';
@@ -271,9 +268,9 @@ async function approve(db, ids, step, user) {
 }
 
 /**
- * A head sends a record back, with a reason, to the queue before them: the
- * Purchase Head to the checker, the Accountant Head to the Purchase Head. Both
- * approvals are cleared either way (the Purchase Head approves it again).
+ * A head sends a record back, with a reason, straight to the checker (To
+ * check), whichever head it is (the user, 2026-12-20). Both approvals are
+ * cleared: once the checker sends it again, both heads approve it again.
  */
 async function sendBack(db, id, step, user, { reason } = {}) {
   const s = STEPS[step];
@@ -284,7 +281,7 @@ async function sendBack(db, id, step, user, { reason } = {}) {
     const r = await recordFor(tx, id);
     const blocked = cantSendBack(r.status, step);
     if (blocked) throw fail(409, blocked);
-    const to = SEND_BACK_TO[step];
+    const to = 'to_check';
     const res = await tx.execute({
       sql: `UPDATE purchase_records
                SET status = ?, sent_back_by = ?, sent_back_at = datetime('now'), sent_back_step = ?, sent_back_reason = ?,
@@ -300,7 +297,7 @@ async function sendBack(db, id, step, user, { reason } = {}) {
       client: tx,
       userId: user.id,
       actionType: 'PURCHASE_SEND_BACK',
-      description: `Sent back by the ${s.head}${after} to ${BACK_TO_WORDS[to]} — ${label}. Reason: ${why}`,
+      description: `Sent back by the ${s.head}${after} to the checker — ${label}. Reason: ${why}`,
       entityType: 'purchase_records',
       entityId: r.id,
       changes: [{ field: 'Status', old: STATUS_WORDS[r.status], new: STATUS_WORDS[to] }],
@@ -355,10 +352,6 @@ function cantRecall(r, from, can) {
   const m = RECALL[r.status];
   if (!m) return `This line is ${(STATUS_WORDS[r.status] || r.status).toLowerCase()}`;
   if (from && r.status !== from) return 'Someone changed this line just now. Open it again';
-  // The Accountant Head sent it back to the Purchase Head: theirs to decide now.
-  if (r.status === 'with_purchase_head' && r.sent_back_step === 'accounts') {
-    return 'The Accountant Head sent it back to the Purchase Head. Ask the Purchase Head to send it back to you';
-  }
   if (!can[m.need]) return m.notAllowed;
   return null;
 }
@@ -384,7 +377,7 @@ async function recall(db, items, user, can) {
   if (list.length > APPROVE_MAX) throw fail(400, `Recall at most ${APPROVE_MAX} lines at a time`);
   return inTx(db, async (tx) => {
     const rows = await rowsOf(tx, `
-      SELECT r.id, r.kind, r.status, r.purchase_approved_at, r.accounts_approved_at, r.sent_back_step,
+      SELECT r.id, r.kind, r.status, r.purchase_approved_at, r.accounts_approved_at,
              pa.name AS purchase_name, aa.name AS accounts_name
         FROM purchase_records r
         LEFT JOIN users pa ON pa.id = r.purchase_approved_by
@@ -421,5 +414,5 @@ async function recall(db, items, user, can) {
 }
 
 module.exports = {
-  saveCheck, saveChecks, approve, sendBack, recall, WITH_CHECKER, STEPS, STATUS_WORDS, notNow, SEND_BACK_FROM, SEND_BACK_TO,
+  saveCheck, saveChecks, approve, sendBack, recall, WITH_CHECKER, STEPS, STATUS_WORDS, notNow, SEND_BACK_FROM,
 };

@@ -365,11 +365,9 @@ The bill itself (PDFs, photos or emails, kept the same way as on Attachments) is
 
 **Five tabs** (changed on 29 November): **All** first, then **To check** (the Accountant's queue), **With Purchase Head**, **With Accountant Head** and **Approved**. Each line is in exactly one queue, and each person still opens on their own (the Accountant on To check). There is no separate "Sent back" or "Changed in ROMS" tab: those are notes on the line.
 
-**Send-backs** go one step back, to the queue before the head who sent it:
-- **The Purchase Head's** send-back goes to the Accountant (To check).
-- **The Accountant Head's** goes to the Purchase Head (With Purchase Head), with the Purchase Head's approval cleared. The Purchase Head approves it again, or sends it on to the Accountant.
+**Send-backs** always go back to the start, the **To check** tab (changed on 20 December). Whichever head sends a line back, it goes to the Accountant with the reason, and both approvals are cleared. Once the Accountant sends it again, the Purchase Head and then the Accountant Head approve it again. Lines the Accountant Head had sent back to the Purchase Head under the old rule were moved to To check when this went live, and their history says so.
 
-A head can send a line back with a reason at any time, **even after approving it**, including after the final approval. The row stays red with the reason until the person it went to sends it on.
+A head can send a line back with a reason at any time, **even after approving it**, including after the final approval. The row stays red with the reason until the Accountant sends it again.
 
 **Colours:** only two are used.
 - **Green** means approved: the whole row once both heads approved, and each head's own column once that head approved.

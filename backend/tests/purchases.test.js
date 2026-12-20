@@ -386,7 +386,7 @@ describe('the bill check and the two approvals', () => {
     expect(body.counts).toMatchObject({ with_accounts_head: 2, to_check: 1, all: 3 });
   });
 
-  test('a send back goes to the queue before the head: the Accountant Head\'s to the Purchase Head, the Purchase Head\'s to the checker', async () => {
+  test('every send back goes To check, whichever head sends it (the user, 2026-12-20)', async () => {
     await load([receipt({ incoming_no: 'SB' })]);
     const [rec] = (await rowsOf(accountant.token)).rows;
     await billOn(rec.id);
@@ -397,35 +397,43 @@ describe('the bill check and the two approvals', () => {
     const back = await post(accountsHead.token, `records/${rec.id}/accounts-head/send-back`, { reason: 'Rate on the bill is 20, not 19.75' });
     expect(back.status).toBe(200);
     expect(back.body).toMatchObject({
-      status: 'with_purchase_head', purchase_approval: null, check: { name: 'Test Accountant' },
+      status: 'to_check', purchase_approval: null, accounts_approval: null, check: { name: 'Test Accountant' },
       sent_back: { step: 'accounts', name: 'Asha Accounts', reason: 'Rate on the bill is 20, not 19.75' },
     });
-    // With the Purchase Head now: the checker can't recall it from them.
+    expect((await rowsOf(accountant.token, 'warehouse', { status: 'to_check' })).rows.map((r) => r.id)).toEqual([rec.id]);
+    // With the checker now: nothing to recall, and the Purchase Head can't approve it until it is sent again.
     const recall = await post(accountant.token, 'recall', { items: [{ id: rec.id, from: 'with_purchase_head' }] });
     expect(recall.status).toBe(409);
-    expect(recall.body.message).toBe('The Accountant Head sent it back to the Purchase Head. Ask the Purchase Head to send it back to you');
+    expect(recall.body.message).toBe('It is with the checker already');
+    const early = await post(purchaseHead.token, 'purchase-head/approve', { ids: [rec.id] });
+    expect(early.status).toBe(409);
+    expect(early.body.message).toBe('This record needs its bill check saved first');
 
-    // The Purchase Head sends it on to the checker, who fixes and sends it again.
-    const toChecker = await post(purchaseHead.token, `records/${rec.id}/purchase-head/send-back`, { reason: 'Get the corrected bill' });
-    expect(toChecker.body).toMatchObject({ status: 'to_check', sent_back: { step: 'purchase', name: 'Pia Purchase', reason: 'Get the corrected bill' } });
-    expect((await rowsOf(accountant.token, 'warehouse', { status: 'to_check' })).rows.map((r) => r.id)).toEqual([rec.id]);
+    // The checker fixes it and sends it again: the red note clears, and it goes to the Purchase Head first.
     const rechecked = await post(accountant.token, `records/${rec.id}/check`, { note: 'Vendor sent a corrected bill' });
     expect(rechecked.body).toMatchObject({ status: 'with_purchase_head', sent_back: null, purchase_approval: null });
+
+    // The Purchase Head's send back goes To check as well.
+    const toChecker = await post(purchaseHead.token, `records/${rec.id}/purchase-head/send-back`, { reason: 'Get the corrected bill' });
+    expect(toChecker.body).toMatchObject({ status: 'to_check', sent_back: { step: 'purchase', name: 'Pia Purchase', reason: 'Get the corrected bill' } });
     const h = await history(accountant.token, rec.id);
-    expect(h.body.map((e) => e.action_type)).toEqual(['PURCHASE_CHECK', 'PURCHASE_SEND_BACK', 'PURCHASE_SEND_BACK', 'PURCHASE_APPROVE', 'PURCHASE_CHECK']);
-    expect(h.body[2].description).toMatch(/^Sent back by the Accountant Head to the Purchase Head — .*Reason: Rate on the bill is 20, not 19.75$/);
-    expect(h.body[1].description).toMatch(/^Sent back by the Purchase Head to the checker — /);
+    expect(h.body.map((e) => e.action_type)).toEqual(['PURCHASE_SEND_BACK', 'PURCHASE_CHECK', 'PURCHASE_SEND_BACK', 'PURCHASE_APPROVE', 'PURCHASE_CHECK']);
+    expect(h.body[2].description).toMatch(/^Sent back by the Accountant Head to the checker — .*Reason: Rate on the bill is 20, not 19.75$/);
+    expect(h.body[0].description).toMatch(/^Sent back by the Purchase Head to the checker — /);
   });
 
-  test('a Purchase Head\'s approval after a send back clears the red note; approving needs a file too', async () => {
+  test('a Purchase Head\'s approval clears an old send back\'s red note; approving needs a file too', async () => {
     await load([receipt({ incoming_no: 'RE' }), receipt({ incoming_no: 'NOFILE' })]);
     const rows = (await rowsOf(accountant.token)).rows;
     const rec = rows.find((r) => r.incoming === 'RE');
     const bare = rows.find((r) => r.incoming === 'NOFILE');
     await billOn(rec.id);
-    await post(accountant.token, `records/${rec.id}/check`);
-    await post(purchaseHead.token, 'purchase-head/approve', { ids: [rec.id] });
-    await post(accountsHead.token, `records/${rec.id}/accounts-head/send-back`, { reason: 'Check the rate' });
+    // A line the Accountant Head sent back to the Purchase Head under the old rule (before migration 026 ran).
+    await db.execute({
+      sql: `UPDATE purchase_records SET status = 'with_purchase_head', checked_at = datetime('now'),
+                   sent_back_step = 'accounts', sent_back_at = datetime('now'), sent_back_reason = 'Check the rate' WHERE id = ?`,
+      args: [rec.id],
+    });
     expect((await post(purchaseHead.token, 'purchase-head/approve', { ids: [rec.id] })).body.approved).toBe(1);
     expect((await get(accountant.token, `records/${rec.id}`)).body).toMatchObject({ status: 'with_accounts_head', sent_back: null });
 
@@ -464,6 +472,33 @@ describe('the bill check and the two approvals', () => {
     const h = (await history(accountant.token, of('Q5').id)).body;
     expect(h).toHaveLength(1);
     expect(h[0]).toMatchObject({ action_type: 'PURCHASE_SEND_BACK', user_id: null });
+  });
+
+  test('migration 026 moves the lines the Accountant Head sent back to the Purchase Head to To check, keeping the red note', async () => {
+    await load([receipt({ incoming_no: 'M1' }), receipt({ incoming_no: 'M2' }), receipt({ incoming_no: 'M3' })]);
+    const rows = (await rowsOf(accountant.token)).rows;
+    const id = (inc) => rows.find((r) => r.incoming === inc).id;
+    const set = (inc, sql) => db.execute({ sql: `UPDATE purchase_records SET ${sql} WHERE id = ?`, args: [id(inc)] });
+    await billOn(id('M1'), id('M2'), id('M3'));
+    await set('M1', "status = 'with_purchase_head', checked_at = datetime('now'), sent_back_step = 'accounts', sent_back_at = datetime('now'), sent_back_reason = 'Rate'");
+    await set('M2', "status = 'with_purchase_head', checked_at = datetime('now')");
+    await set('M3', "status = 'to_check', sent_back_step = 'purchase', sent_back_at = datetime('now'), sent_back_reason = 'Vendor'");
+
+    const sql = fs.readFileSync(path.join(__dirname, '../src/migrations/026_purchase_send_back_to_check.sql'), 'utf8');
+    for (let run = 0; run < 2; run += 1) { // it can run again
+      for (const stmt of sql.split(';').map((s) => s.trim()).filter(Boolean)) await db.execute(stmt);
+    }
+    const now = (await rowsOf(accountant.token)).rows;
+    const of = (inc) => now.find((r) => r.incoming === inc);
+    expect(of('M1')).toMatchObject({ status: 'to_check', sent_back: { step: 'accounts', reason: 'Rate' } });
+    expect(of('M2')).toMatchObject({ status: 'with_purchase_head', sent_back: null });
+    expect(of('M3')).toMatchObject({ status: 'to_check', sent_back: { step: 'purchase', reason: 'Vendor' } });
+    const h = (await history(accountant.token, id('M1'))).body;
+    expect(h).toHaveLength(1);
+    expect(h[0]).toMatchObject({ action_type: 'PURCHASE_SEND_BACK', user_id: null });
+    expect(h[0].description).toBe('Moved to the checker by RAMS — a line sent back now always goes To check');
+    expect((await history(accountant.token, id('M2'))).body).toHaveLength(0);
+    expect((await history(accountant.token, id('M3'))).body).toHaveLength(0);
   });
 });
 
@@ -618,14 +653,14 @@ describe('taking a step back: recall, and a head changing their mind', () => {
     const pa = await post(purchaseHead.token, `records/${a.id}/purchase-head/send-back`, { reason: 'Wrong vendor on the bill' });
     expect(pa.body).toMatchObject({ status: 'to_check', sent_back: { step: 'purchase', reason: 'Wrong vendor on the bill' } });
 
-    // The Accountant Head, after the final approval: to the Purchase Head.
+    // The Accountant Head, after the final approval: to the checker too.
     const ab = await post(accountsHead.token, `records/${b.id}/accounts-head/send-back`, { reason: 'Paid twice' });
     expect(ab.body).toMatchObject({
-      status: 'with_purchase_head', purchase_approval: null, accounts_approval: null, sent_back: { step: 'accounts', name: 'Asha Accounts' },
+      status: 'to_check', purchase_approval: null, accounts_approval: null, sent_back: { step: 'accounts', name: 'Asha Accounts' },
     });
     const h = await history(accountant.token, b.id);
-    expect(h.body[0].description).toMatch(/^Sent back by the Accountant Head after approving it to the Purchase Head — .*Reason: Paid twice$/);
-    expect(changesOf(h.body[0])).toEqual([{ field: 'Status', old: 'Approved', new: 'With Purchase Head' }]);
+    expect(h.body[0].description).toMatch(/^Sent back by the Accountant Head after approving it to the checker — .*Reason: Paid twice$/);
+    expect(changesOf(h.body[0])).toEqual([{ field: 'Status', old: 'Approved', new: 'To check' }]);
 
     // c is still with the Purchase Head: the Accountant Head can't send it back.
     const early = await post(accountsHead.token, `records/${c.id}/accounts-head/send-back`, { reason: 'x' });

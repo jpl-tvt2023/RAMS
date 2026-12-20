@@ -83,8 +83,6 @@ describe('who may do what on a line', () => {
     expect(mayRecall(rec({ status: 'with_accounts_head' }), checker)).toBe(false);
     expect(mayRecall(rec({ status: 'approved' }), admin)).toBe(false);
     expect(mayRecall(rec({ status: 'to_check' }), admin)).toBe(false);
-    // The Accountant Head sent it back to the Purchase Head: not the checker's to recall.
-    expect(mayRecall(rec({ status: 'with_purchase_head', sent_back: { ...RAVI, step: 'accounts', reason: 'x' } }), checker)).toBe(false);
   });
 
   test('send back: a head at their step or after it, even once approved', () => {

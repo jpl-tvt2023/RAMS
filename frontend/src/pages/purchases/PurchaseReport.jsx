@@ -18,7 +18,7 @@ import { PERM } from '../../utils/roles';
 import { formatDate, formatDateTime, currentMonthIst } from '../../utils/formatters';
 import { downloadTable } from '../../utils/download';
 import {
-  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, SENT_BACK_TO, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall, hasBill, needsReceived,
+  QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall, hasBill, needsReceived,
 } from '../../utils/purchaseText';
 
 // Purchase Reports -> Warehouse (/purchases/warehouse) and Stitching
@@ -293,7 +293,7 @@ export default function PurchaseReport({ page }) {
           step={dialog.step}
           saving={busy}
           onClose={() => setDialog(null)}
-          onSend={(reason) => run(() => sendBackPurchaseRecord(dialog.step, open.id, reason), `Sent back to ${SENT_BACK_TO[dialog.step]}`)}
+          onSend={(reason) => run(() => sendBackPurchaseRecord(dialog.step, open.id, reason), 'Sent back to the checker')}
         />
       )}
       <ConfirmDialog

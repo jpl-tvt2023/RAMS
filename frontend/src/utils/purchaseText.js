@@ -5,9 +5,9 @@ import { ROLES } from './roles';
 
 // Purchase Reports' queues (the user, 2026-11-29): a line's status is the
 // queue it is in, and the page has a tab for each, then All. Sent back and
-// Changed in ROMS are notes on a line, not queues: a head's send back puts it
-// in the queue before them, and a ROMS change puts it back To check. A line
-// removed in ROMS is in no queue, only under All.
+// Changed in ROMS are notes on a line, not queues: a head's send back and a
+// ROMS change both put it back To check (2026-12-20). A line removed in ROMS
+// is in no queue, only under All.
 export const QUEUES = [
   { key: 'to_check', label: 'To check', icon: Circle },
   { key: 'with_purchase_head', label: 'With Purchase Head', icon: Clock },
@@ -41,10 +41,6 @@ export const purchasesKey = (page, user) => `purchases-${page}-${user?.id ?? 'an
 export const WITH_CHECKER = ['to_check'];
 
 export const HEAD_OF = { purchase: 'Purchase Head', accounts: 'Accountant Head' };
-
-// Where a head's send back puts the line: the queue before them (the user,
-// 2026-11-29).
-export const SENT_BACK_TO = { purchase: 'the checker', accounts: 'the Purchase Head' };
 
 // Which head's step a record waits on, if any.
 export const stepOf = (status) => ({ with_purchase_head: 'purchase', with_accounts_head: 'accounts' }[status] || null);
@@ -101,10 +97,10 @@ export const needsReceived = (r) => Boolean(r.lines?.[0]?.received_unit) && r.re
 //   mayApprove: approve it -- it waits for a step this person holds, with a bill.
 //   mayRecall: take back the last step before the next person acts on it --
 //     from the Purchase Head (a checker), or the Purchase Head's own approval
-//     from the Accountant Head. Not a line the Accountant Head sent back to the
-//     Purchase Head: that is theirs to decide.
+//     from the Accountant Head.
 //   maySendBack(r, step): send it back as that head -- at their step or after
-//     it, even once approved (the user, 2026-11-29: a head may change their mind).
+//     it, even once approved (the user, 2026-11-29: a head may change their
+//     mind). It goes To check, whichever head (2026-12-20).
 const removed = (r) => r.status === 'removed' || Boolean(r.lines?.[0]?.removed);
 export const hasBill = (r) => (r.files?.length || 0) > 0;
 export const mayAttach = (r, can) => Boolean(can.check) && WITH_CHECKER.includes(r.status) && !removed(r);
@@ -114,8 +110,7 @@ export const mayApprove = (r, can) => {
   return hasBill(r) && ((step === 'purchase' && Boolean(can.purchase)) || (step === 'accounts' && Boolean(can.accounts)));
 };
 export const RECALL_FROM = { with_purchase_head: 'check', with_accounts_head: 'purchase' };
-export const mayRecall = (r, can) => Boolean(RECALL_FROM[r.status] && can[RECALL_FROM[r.status]])
-  && !(r.status === 'with_purchase_head' && r.sent_back?.step === 'accounts');
+export const mayRecall = (r, can) => Boolean(RECALL_FROM[r.status] && can[RECALL_FROM[r.status]]);
 export const SEND_BACK_FROM = {
   purchase: ['with_purchase_head', 'with_accounts_head', 'approved'],
   accounts: ['with_accounts_head', 'approved'],

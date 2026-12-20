@@ -49,7 +49,6 @@ const FLOWS = [
       'Sent it too soon, or attached the wrong bill? Until the Purchase Head acts on it, click Recall on the line (or tick several and click Recall N).',
       'It comes back to To check: its files unlock, and your note is kept in the window for the next send.',
       'The Purchase Head can do the same with their approval, until the Accountant Head acts: Recall puts the line back with the Purchase Head.',
-      'A line the Accountant Head sent back to the Purchase Head can’t be recalled by the checker: the Purchase Head decides whether to send it on to you.',
       'If the next person has acted already, RAMS says who and when. Ask them to send it back instead.',
       'An approved line can’t be recalled; a head can send it back (below).',
     ],
@@ -62,7 +61,6 @@ const FLOWS = [
       'Click Approve, then Approve again to confirm. Your column turns green with your name, and the line goes on to the Accountant Head.',
       'To approve several at once, tick them on the left and click Approve selected. A delivery with several lines waiting has an “All” tick under its Incoming No that ticks them together.',
       'If something is wrong, click Send back instead and write why (required). The line goes back to the checker, on the To check tab, and its row turns red with your reason.',
-      'A line the Accountant Head sent back to you is red too, with their reason. Approve it again to send it on to them, or send it back to the checker.',
     ],
   },
   {
@@ -70,7 +68,7 @@ const FLOWS = [
     steps: [
       'Open the With Accountant Head tab. The Purchase Head column shows who approved each line, in green; yours says Pending approval.',
       'Click View bill to see the bill, then Approve and confirm, or tick several and click Approve selected. This is the final approval: the line turns green and moves to the Approved tab.',
-      'Or click Send back and write why. It goes back one step, to the Purchase Head (on the With Purchase Head tab), with the Purchase Head’s approval cleared. They approve it again, or send it on to the checker.',
+      'Or click Send back and write why (required). It goes straight back to the checker, on the To check tab, with both approvals cleared and its row red with your reason. Once the checker sends it again, the Purchase Head approves it first, then it comes back to you.',
     ],
   },
   {
@@ -78,16 +76,15 @@ const FLOWS = [
     steps: [
       'A head can turn their approval into a send-back at any time, even after the final approval.',
       'Under your green “Approved by” in your column, click Send back, write why (required) and send.',
-      'Both approvals are cleared, the row turns red with your reason, and the line goes back one step before you: from the Purchase Head to the checker, from the Accountant Head to the Purchase Head. Its history keeps the approvals and the send-back.',
+      'Both approvals are cleared, the row turns red with your reason, and the line goes back to the checker, on the To check tab, whichever head you are. Its history keeps the approvals and the send-back.',
     ],
   },
   {
     title: 'When a line is sent back to you',
     steps: [
-      'A sent-back line goes to the queue before the head who sent it: the Purchase Head’s to To check, the Accountant Head’s to With Purchase Head.',
-      'Its row is red, and the Note says who sent it back and why. The head columns say Not approved again.',
-      'Checker: sort out the problem. Click View/Attach bill, upload the corrected bill and remove the wrong file, or get ROMS corrected. Add a note on what you changed and click Send for approval. It goes to the Purchase Head again.',
-      'Purchase Head: approve it again to send it on to the Accountant Head, or send it back to the checker with your reason.',
+      'A sent-back line always goes to To check, with the checker, whichever head sent it back.',
+      'Its row is red, and the Note says who sent it back and why. Both head columns say Not approved again.',
+      'Sort out the problem. Click View/Attach bill, upload the corrected bill and remove the wrong file, or get ROMS corrected. Add a note on what you changed and click Send for approval. It goes to the Purchase Head again, then the Accountant Head.',
       'Once it is sent on, the row is no longer red. The history keeps every send-back.',
     ],
   },
@@ -108,7 +105,8 @@ const COMMON_FAQ = [
   { q: 'Can an approved line be changed?', a: 'Yes. A head can send it back with a reason at any time, even after the final approval: click Send back under your green approval. It can’t be recalled, because recall is only for a step the next person hasn’t acted on yet.' },
   { q: 'Why is each line approved on its own?', a: 'The client asked for it (28 Nov 2026): each line of a delivery can carry its own bill and is approved by itself. When one bill covers several lines, tick them in the View/Attach bill window and upload and send once; each line still keeps its own files, history and approvals.' },
   { q: 'What do Not approved, Pending approval and Approved by mean?', a: 'Each head has a column. Pending approval: the line is waiting for that head now. Approved by <name>, in green, with the time: that head approved it. Not approved: it hasn’t reached that head yet, or a send back, a recall or a ROMS change cleared the approval.' },
-  { q: 'What are the tabs?', a: 'All first, then one for each queue a line can be in: To check (with the checker), With Purchase Head, With Accountant Head and Approved. Each person opens on their own queue. Sent back and Changed in ROMS are not tabs: a line sent back goes to the queue before the head who sent it (red, with the reason), and a line changed in ROMS goes back to To check with a note of what changed. A line deleted in ROMS is listed only under All.' },
+  { q: 'What are the tabs?', a: 'All first, then one for each queue a line can be in: To check (with the checker), With Purchase Head, With Accountant Head and Approved. Each person opens on their own queue. Sent back and Changed in ROMS are not tabs: a line sent back goes back to To check (red, with the reason), and so does a line changed in ROMS, with a note of what changed. A line deleted in ROMS is listed only under All.' },
+  { q: 'Where does a sent-back line go?', a: 'Always to To check, with the checker, whichever head sent it back (since 20 Dec 2026), with both approvals cleared and its row red with the reason. Once the checker sends it again, the Purchase Head and then the Accountant Head approve it again. Lines the Accountant Head had sent back to the Purchase Head before that were moved to To check by RAMS, and their history says so.' },
   { q: 'Why can’t I send this line?', a: 'It has no bill. A line is never sent for approval, or approved, without one: attach the bill or challan copy in View/Attach bill first. Lines that reached a head without a bill before this rule were sent back to the checker by RAMS, with the reason in the Note.' },
   { q: 'Why does a socks or taga line ask for what was received?', a: 'They arrive in a different unit from the one they are ordered in: socks are ordered in dozens and counted in pieces, taga is counted in metres. Enter the figure from the bill under Received in View/Attach bill; the line isn’t sent without it. A line you recall, or that is sent back to you, keeps the figure you sent.' },
   { q: 'What is the Note column?', a: 'The line’s story in this round, one short note per stage, oldest first: No bill attached (or Bill attached, with how many files), Sent for approval by <name> with the checker’s note, each head’s approval, Sent back (in red, with who and why), Changes were made in ROMS (with what changed), Removed in ROMS. A send back, recall or ROMS change starts a new round; the full past is in the history.' },
