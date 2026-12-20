@@ -129,6 +129,14 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
      - Two pages uploaded give one 2-page PDF on the voucher.
      - Tick two payments in a month and *Upload one file for all*: both rows show *1 file*, and each says *Also on* the other.
 
+14. **Purchase Reports: every send-back goes To check (2026-12-20). Migration 026, data only.**
+   - **What changes:** the Accountant Head's send-back now goes straight to *To check* (it used to go to *With Purchase Head*), the same as the Purchase Head's. Both approvals are cleared, and the line is red with the reason until the checker sends it again.
+   - **Migration 026** moves the lines still on *With Purchase Head* from an Accountant Head send-back to *To check*. Their red reason stays, and each gets a history row "Moved to the checker by RAMS". It needs none of the new code, and it can run again.
+   - **Order:** run 026 on both databases, deploy test and check, then merge the PR. Run 026 once more after the deploy, to catch any send-back the old code made in between.
+   - **Check after:**
+     - As the Accountant Head, send back an approved line. It is on *To check*, red with the reason, and both head columns say *Not approved*.
+     - *With Purchase Head* has no red lines.
+
 ## 1. The production database for RAMS (you, then maintainer)
 
 1. **You:** create the Turso database `royalmart-rams` in the `royalmart` org, region `aws-ap-south-1` (Mumbai), and make a token for it.

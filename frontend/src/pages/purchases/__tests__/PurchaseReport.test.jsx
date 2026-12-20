@@ -291,17 +291,18 @@ describe('Purchase Reports', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Sent back to the checker'));
   });
 
-  test('a line the Accountant Head sent back is red with the Purchase Head, who approves it again; the checker can\'t recall it', async () => {
+  test('a line the Accountant Head sent back is red on To check, with the checker, both heads Not approved', async () => {
     purchases.getPurchaseRecords.mockResolvedValue(answer([one(3, 'IN-2', {
-      status: 'with_purchase_head', files: BILL, check: { name: 'Asha', at: '2026-11-20 05:00:00' },
+      status: 'to_check', files: BILL, check: { name: 'Asha', at: '2026-11-20 05:00:00' },
       sent_back: { name: 'Ravi', at: '2026-11-22 05:00:00', step: 'accounts', reason: 'Paid twice' },
     })]));
-    renderWithProviders(<PurchaseReport page="warehouse" />, { user: PURCHASE_HEAD });
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user: ACCOUNTANT });
     await screen.findByText('IN-2');
     expect(rowOf('IN-2').className).toMatch(/bg-red-50/);
     expect(within(rowOf('IN-2')).getByText('Sent back by Ravi (Accountant Head): Paid twice')).toBeInTheDocument();
-    expect(within(rowOf('IN-2')).getByText('Pending approval')).toBeInTheDocument();
-    expect(within(rowOf('IN-2')).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(within(rowOf('IN-2')).getAllByText('Not approved')).toHaveLength(2);
+    expect(within(rowOf('IN-2')).getByRole('button', { name: /^View\/Attach bill/ })).toBeInTheDocument();
+    expect(within(rowOf('IN-2')).queryByRole('button', { name: /^Recall/ })).not.toBeInTheDocument();
   });
 
   test('a line changed in ROMS is To check with a note; a saved Sent back tab opens on the person\'s own', async () => {
@@ -339,10 +340,12 @@ describe('Purchase Reports', () => {
     expect(approved.getAllByRole('button', { name: /^Send back after approving/ })).toHaveLength(1);
     await u.click(approved.getByRole('button', { name: /^Send back after approving/ }));
     const dialog = screen.getByRole('dialog', { name: /^Send back — Incoming IN-3/ });
-    expect(within(dialog).getByText('This line is approved. Sending it back clears both approvals and returns it to the Purchase Head.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This line is approved. Sending it back clears both approvals and returns it to the checker.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/^It goes back to the checker.* with your reason, both approvals cleared\. Once they send it again, the Purchase Head approves it before it comes back to you\.$/)).toBeInTheDocument();
     await u.type(within(dialog).getByLabelText('Why? (required)'), 'Paid twice');
     await u.click(within(dialog).getByRole('button', { name: 'Send back as Accountant Head' }));
     expect(purchases.sendBackPurchaseRecord).toHaveBeenCalledWith('accounts', 4, 'Paid twice');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Sent back to the checker'));
   });
 
   test('ticked lines are approved together, and one tick takes a whole delivery', async () => {
