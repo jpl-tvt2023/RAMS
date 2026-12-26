@@ -125,7 +125,7 @@ export const NAV = withoutHeld([
         label: 'Party Statements', path: '/reports/party-statements', icon: BookOpen, description: 'Each party’s statement from Tally, with its documents', permission: PERM.STATEMENTS_VIEW,
       },
       {
-        label: 'Attachments', path: '/reports/attachments', icon: Paperclip, description: 'Each month’s invoices, payments, debit and credit notes, with their files', permission: PERM.ATTACHMENTS_VIEW,
+        label: 'Attachments', path: '/reports/attachments', icon: Paperclip, description: 'Each month’s invoices, payments, receipts, debit and credit notes, with their files, and journals', permission: PERM.ATTACHMENTS_VIEW,
       },
       {
         label: 'Invoices', path: '/reports/invoices', icon: FileText, description: 'Every Tally sales invoice, what settled it and what is owed', permission: PERM.REPORTS_VIEW,

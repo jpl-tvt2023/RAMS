@@ -305,31 +305,34 @@ Each party has two states: the one on its ledger in Tally, and the one its GSTIN
 
 **Choose the company and the year.** It opens on MH and this financial year (2026-27). One company is shown at a time, as in Tally.
 
-**Four tabs**, each Tally's own voucher type:
+**Six tabs**, each Tally's own voucher type:
 | Tab | Tally's vouchers | Side, as in Tally's register |
 |---|---|---|
 | Invoice | Sales | Credit |
 | Payments | Payment (money paid out) | Debit |
+| Receipts | Receipt (money received) | Credit |
 | Debit Note | Debit Note (our returns to suppliers) | Credit |
 | Credit Note | Credit Note (including a marketplace's DN, which Tally books as a credit note) | Debit |
+| Journal | Journal (adjustments with no cash, such as TDS and marketplace deductions) | Both: a journal always balances |
 
 **Each tab lists the months, April to March**, with: how many vouchers, how many **need attention**, and the Debit or Credit. These are Tally's own figures: July's sales of MH on RAMS are **₹2,41,89,073.30**, August's ₹2,24,14,905.82 and September's ₹2,29,84,111.78, exactly as Tally's Sales Register shows them.
 
-**A voucher needs attention** when it has no document attached, or no narration while the *Narration check* asks for one. Click a month's *Needs attention* number to see just those.
+**A voucher needs attention** when it has no document attached, or no narration while the *Narration check* asks for one. A journal needs no document here, so only a missing narration counts. Click a month's *Needs attention* number to see just those.
 
 **Click a month to see its vouchers**, in Tally's order:
 | Column | What it is |
 |---|---|
-| Invoice no (or Voucher, Debit Note, Credit Note no) | The Tally number and date |
+| Invoice no (or Voucher, Debit Note, Credit Note, Journal no) | The Tally number and date |
 | Ledger | The party. For a payment, who was paid (the ledger it debits), not the bank or cash it was paid from: in August, 135 of 243 MH payments show a different name from Tally's "party" this way |
+| Debit ledger, Credit ledger | On *Journal* only, in place of *Ledger*: the ledgers the journal debits and the ones it credits, for example *TDS Receivable* and the marketplace |
 | City | From the ledger's address in Tally. No ledger has its City filled in yet, so for now it comes from the ROMS order the invoice is linked to, or the party's latest order (marked *from ROMS*): 269 of 284 July invoices have one. Fill in City on the ledgers in Tally and it shows everywhere |
-| Amount | The voucher's total |
+| Amount | The voucher's total. For a journal, its total debits (the credits are the same) |
 | E-Invoice (Ack No) | The e-invoice acknowledgement number and date Tally holds (15 digits, for example 122633978676286). Hover over it to see the full IRN, and click the copy button to copy it. *IRN cancelled* when it was cancelled on the portal |
-| Invoice PDF / Files | The documents attached: PDFs, photos or emails. Add, view, download or remove them here; they are the same files *Party Statements* and *Bills Receivable* show |
+| Invoice PDF / Files | The documents attached: PDFs, photos or emails. Add, view, download or remove them here; they are the same files *Party Statements* and *Bills Receivable* show. *Journal* has no files column |
 | Narration | *Yes* (hover to read it), or the yellow *No narration* |
 | Last updated by | Who last changed the voucher in RAMS (added or removed a file) and when. Click it for the full history. Changes made in Tally itself are in Tally's own Edit Log. (This column used to be called *Audit Log*.) |
 
-A voucher **without a document is orange**, across the row, until one is added. Tick *Needs attention only* to see only what is left to do, search by number, ledger, city or Ack No, and download the list for Excel.
+A voucher **without a document is orange**, across the row, until one is added (never on *Journal*). Tick *Needs attention only* to see only what is left to do, search by number, ledger, city or Ack No, and download the list for Excel.
 
 **From 1 April.** RAMS's copy of Tally now starts on 1 April 2026, so every month of the year is there, as in Tally's registers. Matching still starts on 8 June (section 5).
 
@@ -358,7 +361,11 @@ A voucher **without a document is orange**, across the row, until one is added. 
   - **An Incoming No is a number** (changed on 19 December). ROMS takes digits only, and RAMS reads 0349 and 349 as the same delivery. An older one that isn't a number (like *01/july*) is shown in amber with a warning sign until it is corrected in ROMS.
 - **Opening view:** the pages open on **this financial year and this month**. The *Financial year* and *Month* boxes, next to *Company*, change that, and *All months* shows the whole year.
 
-**The columns** come straight from ROMS: Incoming, Date (the day it was entered in ROMS, since ROMS keeps no other date for it), Billing/Challan, PO, Article, Rate, Qty and UOM. On a challan the rate and quantity are in the same unit: metres out of Processing, dozens after it. RAMS adds columns of its own:
+**The columns** come straight from ROMS: Incoming, Date (the day it was entered in ROMS, since ROMS keeps no other date for it), Bill No, Challan No, PO, Article, Rate, Qty and UOM. On a challan the rate and quantity are in the same unit: metres out of Processing, dozens after it.
+
+**Bill No and Challan No are separate columns** (changed on 26 December; they shared one before). *Warehouse* has only Bill No, because no challan is ever listed there. *Stitching* has both: goods booked in show the vendor's Bill No, and a challan line shows its Challan No with the stages under it. ROMS keeps only one of the two on a line, so the other shows "—".
+
+RAMS adds columns of its own:
 
 | Column | What it is |
 |---|---|
@@ -367,6 +374,7 @@ A voucher **without a document is orange**, across the row, until one is added. 
 | Purchase Head | *Not approved*, *Pending approval* (waiting for the Purchase Head now), or **Approved by** the name and time, in green |
 | Accountant Head | The same, for the Accountant Head |
 | Note | The line's story so far, one short note per stage: *No bill attached* at first, then the bill, who sent it for approval (with their note), each head's approval, and a send-back in red with its reason |
+| Comments | What people wrote on the line (added on 26 December): the latest two with the name and time, and a button to read them all or add one |
 
 The bill itself (PDFs, photos or emails, kept the same way as on Attachments) is in the line's window: **View/Attach bill** for whoever attaches and sends bills, **View bill** for everyone else.
 
@@ -380,6 +388,8 @@ The bill itself (PDFs, photos or emails, kept the same way as on Attachments) is
 4. **The Accountant Head** gives the final approval, or sends it back.
 
 **Recall:** whoever sent a line on can take it back until the next person acts. The Accountant recalls it from the Purchase Head (it comes back with its bill unlocked and the note kept), and the Purchase Head can recall their approval from the Accountant Head. If the next person has already acted, RAMS says who and when.
+
+**Comments:** the Accountant and both heads can write one on a line at any stage, even after the final approval. Viewers only read them. A comment never changes the line's approvals, files or tab, and it stays through send-backs, recalls and ROMS changes. It can't be edited or deleted: to correct one, add another. Each is also in the line's history. The Note is different: RAMS writes it by itself.
 
 **Five tabs** (changed on 29 November): **All** first, then **To check** (the Accountant's queue), **With Purchase Head**, **With Accountant Head** and **Approved**. Each line is in exactly one queue, and each person still opens on their own (the Accountant on To check). There is no separate "Sent back" or "Changed in ROMS" tab: those are notes on the line.
 
@@ -396,7 +406,7 @@ A head can send a line back with a reason at any time, **even after approving it
 
 **Lines that went ahead without a bill** before this rule were sent back to the Accountant by RAMS when the change went live. Each one shows *Sent back by RAMS: No bill attached* in red, and its history says so.
 
-**Download:** *Download Excel* gives the rows the filters show, one per line, with both heads' columns and the Note.
+**Download:** *Download Excel* gives the rows the filters show, one per line, with both heads' columns, the Note and the comments.
 
 **How fresh:** RAMS reads ROMS when the page is opened (if it hasn't for five minutes), when someone clicks *Refresh from ROMS*, and after each matching run. Nothing on these pages changes ROMS.
 

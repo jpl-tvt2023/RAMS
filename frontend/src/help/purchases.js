@@ -5,7 +5,7 @@
 // Purchase Head, then the Accountant Head, who can send it back even after
 // approving. One section per page; they share the flows.
 
-const WHO = 'Seeing the pages and their bills: “See Purchase Reports” (Accountants, Viewers and both heads by default). Attaching the bill, sending a line for approval and recalling it: “Bill check” (Accountants by default). The first approval, and taking it back: “Approve as Purchase Head” (the Purchase Head role). The final approval: “Approve as Accountant Head” (the Accountant Head role). Admin and Owner can do every step. All of this is set on Admin → Roles & permissions.';
+const WHO = 'Seeing the pages and their bills: “See Purchase Reports” (Accountants, Viewers and both heads by default). Attaching the bill, sending a line for approval and recalling it: “Bill check” (Accountants by default). The first approval, and taking it back: “Approve as Purchase Head” (the Purchase Head role). The final approval: “Approve as Accountant Head” (the Accountant Head role). Adding a comment: anyone with one of those three. Admin and Owner can do every step. All of this is set on Admin → Roles & permissions.';
 
 const FLOWS = [
   {
@@ -18,7 +18,7 @@ const FLOWS = [
       'The Note column tells each line’s story so far, one short note per stage: “No bill attached” at first, then the bill, who sent it for approval, each head’s approval, and a send-back in red.',
       'Narrow it down with the company or the search box (Incoming No, bill or challan number, PO, article, vendor or party).',
       'The line above the table says when RAMS last read ROMS. Click Refresh from ROMS to read it now.',
-      'Download Excel saves everything the filters show, one row per line, with both heads’ approvals and the Note.',
+      'Download Excel saves everything the filters show, one row per line, with both heads’ approvals, the Note and the comments.',
     ],
   },
   {
@@ -89,6 +89,15 @@ const FLOWS = [
     ],
   },
   {
+    title: 'Comment on a line',
+    steps: [
+      'In the Comments column, click Add comment (or View/Add comments, if the line has some already).',
+      'Write it, up to 500 characters, and click Add comment. It shows on the line with your name and the time, for everyone who sees the page.',
+      'You can comment at any stage, even once the line is approved. A comment never changes the line’s approvals, files or tab.',
+      'The row shows the latest two comments. Click the button under them to read them all.',
+    ],
+  },
+  {
     title: 'When ROMS changes a line after it was sent',
     steps: [
       'If someone changes a line in ROMS after it was sent for approval (its quantity, rate, bill or challan number, article or Incoming No), RAMS notices on its next read.',
@@ -110,14 +119,16 @@ const COMMON_FAQ = [
   { q: 'Why can’t I send this line?', a: 'It has no bill. A line is never sent for approval, or approved, without one: attach the bill or challan copy in View/Attach bill first. Lines that reached a head without a bill before this rule were sent back to the checker by RAMS, with the reason in the Note.' },
   { q: 'Why does a socks or taga line ask for what was received?', a: 'They arrive in a different unit from the one they are ordered in: socks are ordered in dozens and counted in pieces, taga is counted in metres. Enter the figure from the bill under Received in View/Attach bill; the line isn’t sent without it. A line you recall, or that is sent back to you, keeps the figure you sent.' },
   { q: 'What is the Note column?', a: 'The line’s story in this round, one short note per stage, oldest first: No bill attached (or Bill attached, with how many files), Sent for approval by <name> with the checker’s note, each head’s approval, Sent back (in red, with who and why), Changes were made in ROMS (with what changed), Removed in ROMS. A send back, recall or ROMS change starts a new round; the full past is in the history.' },
+  { q: 'What is the difference between Note and Comments?', a: 'RAMS writes the Note by itself, from what happens to the line, and a new round starts it again. Comments are what people write: checkers and both heads can add one at any stage, and they stay on the line through every send back, recall and ROMS change.' },
+  { q: 'Can I edit or delete a comment?', a: 'No. Like the line’s history, a comment stays as it was written. To correct one, add another.' },
   { q: 'Where did the Files column go?', a: 'The bill is in the line’s window: View/Attach bill if you can attach and send it, View bill if you can only look. The Note says whether a bill is attached, and how many files.' },
-  { q: 'What does each column come from?', a: 'Everything except Bill check by, the two head columns and Note is read from ROMS: the Incoming No (the gate number typed on the receipt), the Date, the bill or challan number, the PO, the article, the rate, the quantity and the unit. RAMS never changes anything in ROMS from this page.' },
+  { q: 'What does each column come from?', a: 'Everything except Received, Bill check by, the two head columns, Note and Comments is read from ROMS: the Incoming No (the gate number typed on the receipt), the Date, the bill or challan number, the PO, the article, the rate, the quantity and the unit. RAMS never changes anything in ROMS from this page.' },
   { q: 'What is the Date, and which month is a line in?', a: 'The day the receipt or challan was entered in ROMS (ROMS doesn’t keep a separate date for them). The Month and Financial year boxes go by that day, in Indian time.' },
   { q: 'What do the colours mean?', a: 'Green: approved (the whole row once both heads approved, and each head’s own column once that head approved). Red: sent back, until whoever it was sent back to sends it on. Nothing else is highlighted.' },
   { q: 'Why can’t I add or remove a file?', a: 'Files can change only while the line is with the person who checks bills, on the To check tab. Once it is sent for approval they are locked: recall it, or ask the Purchase Head to send it back, to change them. Attaching also needs the “Bill check” permission.' },
   { q: 'Can the same person check and approve?', a: 'Yes, if they hold both permissions. Every step is kept in the line’s history, with who did it and when.' },
   { q: 'How fresh is it?', a: 'RAMS reads ROMS when you open the page (if it last read more than five minutes ago), when you click Refresh from ROMS, and after each matching run.' },
-  { q: 'Where is the history?', a: 'Click the name in Bill check by, or the clock icon on the row. It lists every send, recall, approval, send-back, file and ROMS change on that line, newest first.' },
+  { q: 'Where is the history?', a: 'Click the name in Bill check by, or the clock icon on the row. It lists every send, recall, approval, send-back, comment, file and ROMS change on that line, newest first.' },
   { q: 'What is in the Excel download?', a: 'Every line the filters show, with the same columns as the page plus the files’ names and the status. The header stays at the top with a filter, and rates and quantities are real numbers you can add up.' },
 ];
 
@@ -127,7 +138,7 @@ export const purchasesWarehouseHelp = {
   area: 'Purchase Reports',
   title: 'Purchase Reports — Warehouse',
   who: WHO,
-  summary: 'Each line ROMS books in against an outbound PO for goods that never go through Stitching: packaging, barcodes and the like. Every line is a row with its own files, bill check and approvals; the lines with the same Incoming No from the same vendor (one delivery) are listed together under it. Billing is the vendor’s Bill No, and Rate is the billed rate.',
+  summary: 'Each line ROMS books in against an outbound PO for goods that never go through Stitching: packaging, barcodes and the like. Every line is a row with its own files, bill check and approvals; the lines with the same Incoming No from the same vendor (one delivery) are listed together under it. Bill No is the vendor’s bill, and Rate is the billed rate.',
   flows: FLOWS,
   faq: [
     { q: 'Why are several lines under one Incoming No?', a: 'They share an Incoming No from the same vendor, so they came in as one delivery. Each line is still checked and approved on its own; tick them together in the View/Attach bill window when one bill covers them.' },
@@ -144,9 +155,10 @@ export const purchasesStitchingHelp = {
   area: 'Purchase Reports',
   title: 'Purchase Reports — Stitching',
   who: WHO,
-  summary: 'Fabric and other goods that go through Stitching. Two kinds of line, each a row with its own files, bill check and approvals: each line ROMS books in against an outbound PO (listed under its Incoming No; Billing is the Bill No), and each line of a challan that hands goods from one stage to the next (Billing is the Challan No, with the stages under it, for example Processing → Stitching). On a challan the Rate and Qty are in the same unit: metres out of Processing, dozens after it.',
+  summary: 'Fabric and other goods that go through Stitching. Two kinds of line, each a row with its own files, bill check and approvals: each line ROMS books in against an outbound PO (listed under its Incoming No, with the vendor’s Bill No), and each line of a challan that hands goods from one stage to the next (with its Challan No and the stages under it, for example Processing → Stitching). On a challan the Rate and Qty are in the same unit: metres out of Processing, dozens after it.',
   flows: FLOWS,
   faq: [
+    { q: 'Why is Bill No or Challan No blank (—) on a line?', a: 'ROMS keeps only one of them on each line: the vendor’s Bill No on goods booked in, and the Challan No on a challan between stages. If neither shows, it wasn’t entered in ROMS.' },
     { q: 'How are challans listed?', a: 'A challan’s lines sit together, and each line is checked and approved on its own. Tick them together in the View/Attach bill window when one challan covers them.' },
     { q: 'Why do several challans have the same Incoming No?', a: 'The Incoming No follows the goods from stage to stage in ROMS, so every challan out of one lot carries it. The challan number tells them apart.' },
     { q: 'Whose name is under the Incoming No?', a: 'On a receipt, the vendor the goods were bought from. On a challan, the party that sent the goods on.' },

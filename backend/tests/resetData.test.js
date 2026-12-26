@@ -40,6 +40,8 @@ beforeAll(async () => {
     INSERT INTO autofill_runs (id, trigger) VALUES (1, 'manual');
     UPDATE autofill_settings SET bill_mode = 'approve', cn_mode = 'approve' WHERE id = 1;
     INSERT INTO audit_logs (user_id, action_type, description) VALUES (1, 'LOGIN', 'test-site sign-in');
+    INSERT INTO purchase_records (id, page, kind, group_key) VALUES (1, 'warehouse', 'receipts', 'r1');
+    INSERT INTO purchase_comments (record_id, text, created_by) VALUES (1, 'Test comment', 1);
   `);
 });
 
@@ -62,7 +64,7 @@ describe('npm run reset-data', () => {
     expect(r.done).toBe(false);
     expect(r.database).toBe('reset.db');
     expect(r.deleted).toMatchObject({
-      tally_vouchers: 1, tally_vch_ledger_lines: 1, agents: 1, tally_sync_runs: 1, match_runs: 1, audit_logs: 1, 'tally_companies (switched off)': 1,
+      purchase_records: 1, purchase_comments: 1, tally_vouchers: 1, tally_vch_ledger_lines: 1, agents: 1, tally_sync_runs: 1, match_runs: 1, audit_logs: 1, 'tally_companies (switched off)': 1,
     });
     expect(r.kept).toMatchObject({ users: 1, 'companies switched on': 1, 'party ledger maps': 1 });
     expect(await n('SELECT COUNT(*) AS n FROM tally_vouchers')).toBe(1);
@@ -77,7 +79,7 @@ describe('npm run reset-data', () => {
   test('the reset empties the test-period data and keeps the setup', async () => {
     const r = await resetData(client, { url: `file:${file}`, confirm: 'reset.db' });
     expect(r.done).toBe(true);
-    for (const t of ['tally_vouchers', 'tally_vch_ledger_lines', 'tally_ledger_balances', 'tally_sync_runs', 'tally_sync_state', 'agents', 'match_runs', 'autofill_runs']) {
+    for (const t of ['tally_vouchers', 'tally_vch_ledger_lines', 'tally_ledger_balances', 'tally_sync_runs', 'tally_sync_state', 'agents', 'match_runs', 'autofill_runs', 'purchase_records', 'purchase_comments']) {
       expect(await n(`SELECT COUNT(*) AS n FROM ${t}`)).toBe(0);
     }
     // Kept: the user, the company on with its star, its masters and maps; the switched-off one is gone.

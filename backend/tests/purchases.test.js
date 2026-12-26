@@ -71,7 +71,7 @@ async function addUser(username, name, roles) {
 }
 
 const emptyPurchases = async () => {
-  for (const t of ['purchase_files', 'roms_purchase_receipts', 'roms_purchase_challans', 'purchase_records']) await db.execute(`DELETE FROM ${t}`);
+  for (const t of ['purchase_files', 'purchase_comments', 'roms_purchase_receipts', 'roms_purchase_challans', 'purchase_records']) await db.execute(`DELETE FROM ${t}`);
   // Files left by a test whose lines were just cleared, as freeBlob would on a real removal.
   await db.execute('DELETE FROM file_blobs WHERE id NOT IN (SELECT blob_id FROM voucher_files UNION SELECT blob_id FROM purchase_files)');
   await db.execute('UPDATE roms_refresh SET purchases_ok_at = NULL, purchases_error = NULL, purchases_lease_until = NULL, purchases_attempt_at = NULL WHERE id = 1');
@@ -755,6 +755,91 @@ describe('when ROMS changes a line after its bill check', () => {
     expect(findBy(body, (r) => r.incoming === 'DROP')).toBeUndefined();
     const blocked = await post(purchaseHead.token, 'purchase-head/approve', { ids: [keep.id] });
     expect(blocked.body.message).toMatch(/removed in ROMS/);
+  });
+});
+
+describe('comments on a line (the user, 2026-12-26)', () => {
+  const comment = (token, id, text) => post(token, `records/${id}/comments`, { text });
+  const read = async (id) => (await get(viewer.token, `records/${id}`)).body;
+
+  test('the checker and both heads add one, a Viewer only reads them; oldest first, each in the history', async () => {
+    await load([receipt({ incoming_no: 'C-1' }), receipt({ incoming_no: 'C-2' })]);
+    const rows = (await rowsOf(accountant.token)).rows;
+    const [rec, other] = [byIncoming({ rows }, 'C-1')[0], byIncoming({ rows }, 'C-2')[0]];
+    expect(rec.comments).toEqual([]);
+
+    const first = await comment(accountant.token, rec.id, '  Vendor will send a new bill\nby Monday  ');
+    expect(first.status).toBe(201);
+    expect(first.body.comments).toEqual([{ id: expect.any(Number), text: 'Vendor will send a new bill\nby Monday', name: 'Test Accountant', at: expect.any(String) }]);
+    // A Purchase Head with no other role, and the Accountant Head.
+    expect((await comment(purchaseHead.token, rec.id, 'Fine by me')).status).toBe(201);
+    expect((await comment(accountsHead.token, rec.id, 'Pay after the new bill')).status).toBe(201);
+    expect((await comment(admin.token, rec.id, 'Noted')).status).toBe(201);
+    expect((await comment(viewer.token, rec.id, 'Me too')).status).toBe(403);
+
+    const list = await rowsOf(viewer.token);
+    expect(findBy(list, (r) => r.id === rec.id).comments.map((c) => [c.name, c.text])).toEqual([
+      ['Test Accountant', 'Vendor will send a new bill\nby Monday'], ['Pia Purchase', 'Fine by me'], ['Asha Accounts', 'Pay after the new bill'], [expect.any(String), 'Noted'],
+    ]);
+    expect(findBy(list, (r) => r.id === other.id).comments).toEqual([]);
+    const h = (await history(accountant.token, rec.id)).body;
+    expect(h.map((e) => e.action_type)).toEqual(Array(4).fill('PURCHASE_COMMENT'));
+    expect(h[2]).toMatchObject({ user_name: 'Pia Purchase', description: 'Comment on Incoming C-1 (Shree Socks) — Socks: Fine by me' });
+  });
+
+  test('an empty or over-long comment, or a line RAMS doesn\'t have, is refused and nothing is saved', async () => {
+    await load([receipt({ incoming_no: 'C-3' })]);
+    const [rec] = (await rowsOf(accountant.token)).rows;
+    expect((await comment(accountant.token, rec.id, '   ')).body.message).toBe('Write the comment first');
+    expect((await post(accountant.token, `records/${rec.id}/comments`)).status).toBe(400);
+    const long = await comment(accountant.token, rec.id, 'x'.repeat(501));
+    expect(long.status).toBe(400);
+    expect(long.body.message).toBe('Keep the comment to 500 characters');
+    expect((await comment(accountant.token, 999999, 'Hello')).status).toBe(404);
+    expect((await read(rec.id)).comments).toEqual([]);
+    expect((await history(accountant.token, rec.id)).body).toEqual([]);
+    expect((await comment(accountant.token, rec.id, 'x'.repeat(500))).status).toBe(201);
+  });
+
+  test('on an approved line it changes nothing else, and it stays when ROMS changes the line', async () => {
+    const line = receipt({ incoming_no: 'C-4', received_qty: 103 });
+    await load([line]);
+    const [rec] = (await rowsOf(accountant.token)).rows;
+    await billOn(rec.id);
+    await post(accountant.token, `records/${rec.id}/check`, { note: 'Matches' });
+    await post(purchaseHead.token, 'purchase-head/approve', { ids: [rec.id] });
+    await post(accountsHead.token, 'accounts-head/approve', { ids: [rec.id] });
+    const stored = async () => (await db.execute({ sql: 'SELECT * FROM purchase_records WHERE id = ?', args: [rec.id] })).rows[0];
+    const before = { ...(await stored()) };
+    const { files } = await read(rec.id);
+
+    expect((await comment(accountant.token, rec.id, 'Paid on 26 Dec')).body).toMatchObject({ status: 'approved' });
+    expect({ ...(await stored()) }).toEqual(before);
+    expect((await read(rec.id)).files).toEqual(files);
+    // Reading ROMS again: the comment is not a change, and a real change keeps it.
+    expect((await load([line])).counts.records).toMatchObject({ changed: 0, removed: 0 });
+    expect(await read(rec.id)).toMatchObject({ status: 'approved', comments: [{ text: 'Paid on 26 Dec' }] });
+    expect((await load([{ ...line, received_qty: 100 }])).counts.records.changed).toBe(1);
+    expect(await read(rec.id)).toMatchObject({ status: 'to_check', comments: [{ text: 'Paid on 26 Dec' }] });
+  });
+
+  test('a line with only a comment, deleted in ROMS, is marked removed with its comment, and can still be commented on', async () => {
+    await load([receipt({ incoming_no: 'C-5' }), receipt({ incoming_no: 'C-6' })]);
+    const rec = byIncoming(await rowsOf(accountant.token), 'C-5')[0];
+    await comment(accountant.token, rec.id, 'Entered twice in ROMS');
+    // C-6 has nothing on it, so it is dropped.
+    expect((await load([receipt({ incoming_no: 'OTHER' })])).counts.records).toMatchObject({ removed: 1, dropped: 1 });
+    // Never sent for approval, yet the page still says which line it was.
+    expect(await read(rec.id)).toMatchObject({
+      status: 'removed',
+      label: 'Incoming C-5 — Socks',
+      incoming: 'C-5',
+      lines: [{ removed: true, article: 'Socks', billing: '121', qty: 10 }],
+      comments: [{ text: 'Entered twice in ROMS' }],
+    });
+    const after = await comment(purchaseHead.token, rec.id, 'Agreed');
+    expect(after.status).toBe(201);
+    expect(after.body).toMatchObject({ status: 'removed', comments: [{ text: 'Entered twice in ROMS' }, { text: 'Agreed' }] });
   });
 });
 

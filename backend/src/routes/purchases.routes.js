@@ -9,12 +9,14 @@ const c = require('../controllers/purchases.controller');
 // is purchases.check. Each head's approval -- approve, or send back with a
 // reason -- is that head's own permission. A recall takes back one's own step:
 // the checker's (purchases.check) or the Purchase Head's; the controller checks
-// which. Admin and Owner hold every one.
+// which. A comment is for anyone who works on a line: any of those three (the
+// user, 2026-12-26). Admin and Owner hold every one.
 const router = express.Router();
 const view = requirePermission('purchases.view');
 const checker = requirePermission('purchases.check');
 const purchaseHead = requirePermission('purchases.approve_purchase');
 const accountsHead = requirePermission('purchases.approve_accounts');
+const worker = requireAnyPermission('purchases.check', 'purchases.approve_purchase', 'purchases.approve_accounts');
 
 // The file is the request body, as on /api/files.
 const parseFile = express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES });
@@ -35,6 +37,7 @@ router.post('/purchase-head/approve', auth, purchaseHead, c.approvePurchase);
 router.post('/records/:id/purchase-head/send-back', auth, purchaseHead, c.sendBackPurchase);
 router.post('/accounts-head/approve', auth, accountsHead, c.approveAccounts);
 router.post('/records/:id/accounts-head/send-back', auth, accountsHead, c.sendBackAccounts);
+router.post('/records/:id/comments', auth, worker, c.comment);
 router.get('/:page/records', auth, view, c.list);
 
 module.exports = router;

@@ -5,11 +5,12 @@ import ReportFrame, { selectCls } from '../../components/reports/ReportFrame';
 import RecordsTable from '../../components/purchases/RecordsTable';
 import CheckDialog from '../../components/purchases/CheckDialog';
 import SendBackDialog from '../../components/purchases/SendBackDialog';
+import CommentsDialog from '../../components/purchases/CommentsDialog';
 import Button from '../../components/ui/Button';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import Pagination, { loadPersistedPageSize, persistPageSize } from '../../components/ui/Pagination';
 import {
-  getPurchaseRecords, refreshPurchases, saveBillChecks, approvePurchaseRecords, sendBackPurchaseRecord, recallPurchaseRecords,
+  getPurchaseRecords, refreshPurchases, saveBillChecks, approvePurchaseRecords, sendBackPurchaseRecord, recallPurchaseRecords, addPurchaseComment,
 } from '../../api/purchases.api';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { useSessionState } from '../../hooks/useSessionState';
@@ -19,6 +20,7 @@ import { formatDate, formatDateTime, currentMonthIst } from '../../utils/formatt
 import { downloadTable } from '../../utils/download';
 import {
   QUEUES, isTab, statusOf, defaultStatus, stepOf, HEAD_OF, approvalOf, purchasesKey, notesOf, mayAttach, maySend, mayApprove, mayRecall, hasBill, needsReceived,
+  mayComment, billNo, challanNo,
 } from '../../utils/purchaseText';
 
 // Purchase Reports -> Warehouse (/purchases/warehouse) and Stitching
@@ -36,7 +38,8 @@ import {
 // then To check, With Purchase Head, With Accountant Head, Approved -- each
 // person still opens on their own queue (the checker on To check). A line sent back
 // goes to the queue before the head, a line changed in ROMS back To check, and
-// a line never goes on without a bill. The page opens on this financial year
+// a line never goes on without a bill. The checker and both heads can comment
+// on a line at any stage (the user, 2026-12-26). The page opens on this financial year
 // and month. RAMS reads ROMS when the page opens (if its copy is more than a
 // few minutes old) and on Refresh.
 const PAGES = {
@@ -80,7 +83,7 @@ export default function PurchaseReport({ page }) {
   const [pageNo, setPageNo] = useState(1);
   const [pageSize, setPageSize] = useState(() => loadPersistedPageSize('purchases', 50));
   const [selected, setSelected] = useState(() => new Set());
-  const [dialog, setDialog] = useState(null); // { type: 'check'|'send'|'sendback'|'approve'|'recall', id?, ids?, step? }
+  const [dialog, setDialog] = useState(null); // { type: 'check'|'send'|'sendback'|'approve'|'recall'|'comments', id?, ids?, step? }
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const set = (patch) => { setPick((p) => ({ ...p, status: pick.status, ...patch })); setPageNo(1); setSelected(new Set()); };
@@ -107,17 +110,20 @@ export default function PurchaseReport({ page }) {
     } finally { setRefreshing(false); }
   };
 
-  const run = async (work, done) => {
+  const run = async (work, done, after = reload) => {
     setBusy(true);
     try {
       await work();
       if (done) toast.success(done);
       setDialog(null);
-      reload();
+      after();
     } catch (err) {
       toast.error(err.response?.data?.message || 'That didn’t work');
     } finally { setBusy(false); }
   };
+
+  // A comment moves nothing, so the ticked lines stay ticked.
+  const comment = (id, text) => run(() => addPurchaseComment(id, text), 'Comment added', list.reload);
 
   const check = (ids, note, received) => run(async () => {
     const res = await saveBillChecks(ids, note, received);
@@ -156,7 +162,8 @@ export default function PurchaseReport({ page }) {
       const line = (r) => r.lines[0] || {};
       downloadTable(`rams-purchases-${page}-FY${all.fy_label}${pick.month ? `-${pick.month}` : ''}`, [
         ['Incoming', (r) => r.incoming || ''], [page === 'warehouse' ? 'Vendor' : 'Vendor / Party', (r) => (r.kind === 'challan' ? r.party : r.vendor) || ''],
-        ['Date', (r) => (line(r).date ? formatDate(line(r).date) : '')], ['Billing / Challan', (r) => line(r).billing || ''],
+        ['Date', (r) => (line(r).date ? formatDate(line(r).date) : '')], ['Bill No', (r) => billNo(r) || ''],
+        ...(page === 'stitching' ? [['Challan No', (r) => challanNo(r) || '']] : []),
         ['From → to', (r) => (line(r).from_stage ? `${line(r).from_stage} → ${line(r).to_stage}` : '')], ['PO', (r) => line(r).po || ''],
         ['Article', (r) => line(r).article || ''], ['Rate', (r) => line(r).rate ?? ''], ['Qty', (r) => line(r).qty ?? ''], ['UOM', (r) => line(r).uom || ''],
         ['Received', (r) => r.received?.qty ?? ''], ['Received unit', (r) => r.received?.unit || ''], ['ROMS metres', (r) => line(r).roms_metres ?? ''],
@@ -165,6 +172,7 @@ export default function PurchaseReport({ page }) {
         ['Purchase Head', (r) => approvalText(r, 'purchase')], ['Accountant Head', (r) => approvalText(r, 'accounts')],
         ['Status', (r) => statusOf(r.status).label],
         ['Note', (r) => notesOf(r).map((n) => n.text).join(' · ')],
+        ['Comments', (r) => (r.comments || []).map((c) => `${c.name || 'Someone'}, ${formatDateTime(c.at)}: ${c.text}`).join(' · ')],
       ], all.rows, { sheet: meta.title });
     } catch {
       toast.error('The download failed');
@@ -196,7 +204,7 @@ export default function PurchaseReport({ page }) {
       filtersFirst
       search={pick.q}
       onSearch={(q) => set({ q })}
-      searchHint="Incoming, bill or challan no, PO, article, vendor"
+      searchHint={page === 'warehouse' ? 'Incoming, bill no, PO, article, vendor' : 'Incoming, bill or challan no, PO, article, vendor'}
       onDownload={d ? download : undefined}
       filters={(
         <>
@@ -256,6 +264,7 @@ export default function PurchaseReport({ page }) {
       </div>
 
       <RecordsTable
+        page={page}
         rows={rows}
         loading={list.loading}
         can={canDo}
@@ -266,6 +275,7 @@ export default function PurchaseReport({ page }) {
         onApprove={(r) => setDialog({ type: 'approve', ids: [r.id] })}
         onSendBack={(r, step) => setDialog({ type: 'sendback', id: r.id, step: step || stepOf(r.status) })}
         onRecall={(r) => setDialog({ type: 'recall', ids: [r.id] })}
+        onComments={(r) => setDialog({ type: 'comments', id: r.id })}
         empty={(
           <p className="text-center text-gray-500 py-8 px-4 text-sm">
             {pick.status === 'all' && !pick.q && !pick.company_id
@@ -294,6 +304,15 @@ export default function PurchaseReport({ page }) {
           saving={busy}
           onClose={() => setDialog(null)}
           onSend={(reason) => run(() => sendBackPurchaseRecord(dialog.step, open.id, reason), 'Sent back to the checker')}
+        />
+      )}
+      {dialog?.type === 'comments' && open && (
+        <CommentsDialog
+          record={open}
+          canAdd={mayComment(canDo)}
+          saving={busy}
+          onClose={() => setDialog(null)}
+          onAdd={(text) => comment(open.id, text)}
         />
       )}
       <ConfirmDialog

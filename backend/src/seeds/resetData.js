@@ -10,7 +10,7 @@
 // Deleted:
 //   - Tally's books: vouchers and their lines, ledger balances, sync state and runs
 //   - the copy of ROMS, every match and auto-fill result
-//   - Purchase Reports' records (bill checks, approvals) and their files
+//   - Purchase Reports' records (bill checks, approvals, comments) and their files
 //   - Party Statements' loaded openings, and every file on its rows
 //   - every Connector token, the companies switched off, and the audit log
 // Kept:
@@ -28,7 +28,7 @@ const db = require('../config/db');
 const CLEARED = [
   'tally_vch_ledger_lines', 'tally_vch_bill_allocations', 'tally_vch_inventory_lines', 'tally_vch_orders', 'tally_vouchers',
   'tally_ledger_balances', 'sync_requests', 'purchase_files', 'voucher_files', 'file_chunks', 'file_blobs', 'statement_openings',
-  'roms_purchase_receipts', 'roms_purchase_challans', 'purchase_records',
+  'roms_purchase_receipts', 'roms_purchase_challans', 'purchase_comments', 'purchase_records',
   'match_results', 'doc_links', 'match_runs', 'autofill_events', 'autofill_items', 'autofill_runs',
   'roms_po_lines', 'roms_pos', 'roms_vendor_codes', 'roms_products', 'roms_vendors', 'roms_rtv', 'roms_refresh',
   'tally_sync_runs', 'tally_sync_state', 'agents', 'audit_logs',

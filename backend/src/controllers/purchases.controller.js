@@ -7,12 +7,14 @@ const { ensureFresh, refreshPurchases, purchasesState } = require('../purchases/
 const {
   saveCheck, saveChecks, approve, sendBack, recall, WITH_CHECKER,
 } = require('../purchases/approval');
+const { addComment } = require('../purchases/comments');
 const { hasPermission } = require('../services/permissions');
 const { recordLabel } = require('../purchases/lines');
 
 // Purchase Reports -> Warehouse and Stitching (src/purchases/*). Seeing the
 // pages and their files is purchases.view; the bill check and the files are
-// purchases.check; each head's step is its own permission (routes).
+// purchases.check; each head's step is its own permission; anyone with one of
+// those three may comment on a line (routes).
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const sendError = (res, next, err) => (err.status && err.status < 500 ? res.status(err.status).json({ message: err.message }) : next(err));
@@ -118,6 +120,14 @@ const sendBackAt = (step) => async (req, res, next) => {
     res.json(await readRecord(db, out.id));
   } catch (err) { sendError(res, next, err); }
 };
+
+// POST /api/purchases/records/:id/comments { text } -- at any stage.
+async function comment(req, res, next) {
+  try {
+    const out = await addComment(db, req.params.id, req.user, req.body || {});
+    res.status(201).json(await readRecord(db, out.id));
+  } catch (err) { sendError(res, next, err); }
+}
 
 // ---------------------------------------------------------------- files
 
@@ -278,6 +288,7 @@ module.exports = {
   approveAccounts: approveAt('accounts'),
   sendBackPurchase: sendBackAt('purchase'),
   sendBackAccounts: sendBackAt('accounts'),
+  comment,
   uploadFile,
   downloadFile,
   removeFile,

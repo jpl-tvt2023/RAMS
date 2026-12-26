@@ -9,10 +9,10 @@ const { loadInputs, todayIst } = require('../src/matching/load');
 const { fyOf } = require('../src/matching/engine');
 
 // Tally Reports -> Attachments end to end: a Connector pushes a company's
-// invoices, payments, receipts, debit and credit notes for 2026-27 (from 1 April, before
-// matching starts on 8 June), and the page lists them by month like Tally's
-// registers, with what each needs -- a file and a narration -- its e-invoice,
-// city and the last change made in RAMS.
+// invoices, payments, receipts, debit and credit notes and journals for 2026-27
+// (from 1 April, before matching starts on 8 June), and the page lists them by
+// month like Tally's registers, with what each needs -- a file (not on
+// journals) and a narration -- its e-invoice, city and the last change made in RAMS.
 
 let admin; let accountant; let viewer; let company; let agent;
 const ZEPTO = 'ATT ZEPTO PRIVATE LIMITED ( PUNE )';
@@ -107,6 +107,25 @@ beforeAll(async () => {
       type: 'Payment', baseType: 'Payment', invoice: false, number: '1544', date: '2026-08-07', party: 'ATT Cash', total: 179, narration: 'Aug salary', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
       ledgerLines: [line('ATT Salary', -189), line('ATT Loan', 10, { debit: true }), line('ATT Cash', 179, { isParty: true })],
     }),
+    // journals: TDS a customer deducted; salaries booked over several lines
+    // with no party (Tally's stored total is one line's: 500) and no narration;
+    // and one of a custom type moving an amount between two bills of a ledger
+    voucher('aj1', 10, {
+      type: 'Journal', baseType: 'Journal', invoice: false, number: '1423', date: '2026-07-18', party: ZEPTO, total: 10, narration: 'TDS 194Q', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [line('ATT TDS Receivable', -10), line(ZEPTO, 10, { isParty: true })],
+    }),
+    voucher('aj2', 10, {
+      type: 'Journal', baseType: 'Journal', invoice: false, number: '1424', date: '2026-08-10', party: '', total: 500, narration: '', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [line('ATT Salary', -500), line('ATT Bonus', -20), line('ATT Salary Payable', 400), line('ATT PF Payable', 120)],
+    }),
+    voucher('aj3', 10, {
+      type: 'Bill Adjustment', baseType: 'Journal', invoice: false, number: '7', date: '2026-08-12', party: SUPPLIER, total: 300, narration: 'Bill 405 against 398', orders: [], inventoryLines: [], einvoice: NO_EINVOICE,
+      ledgerLines: [line(SUPPLIER, -300, { isParty: true }), line(SUPPLIER, 300)],
+    }),
+    // never listed: a Stock Journal is another of Tally's types
+    voucher('ak1', 10, {
+      type: 'Stock Journal', baseType: 'Stock Journal', invoice: false, number: '5', date: '2026-08-13', party: '', total: null, narration: '', orders: [], inventoryLines: [], ledgerLines: [], einvoice: NO_EINVOICE,
+    }),
   ];
   const sent = await agentPost(agent.token, `/runs/${run}/vouchers`, { vouchers });
   if (sent.status !== 200) throw new Error(`vouchers ${sent.status} ${sent.body.message}`);
@@ -142,9 +161,9 @@ describe('The months', () => {
     const { status, body } = await months(viewer.token);
     expect(status).toBe(200);
     expect(body).toMatchObject({ company_id: company.id, fy: 2026, fy_label: '2026-27', sync_from: '2026-04-01' });
-    expect(body.tabs.map((t) => [t.key, t.label, t.base_type, t.side])).toEqual([
-      ['invoice', 'Invoice', 'Sales', 'credit'], ['payment', 'Payments', 'Payment', 'debit'], ['receipt', 'Receipts', 'Receipt', 'credit'],
-      ['dn', 'Debit Note', 'Debit Note', 'credit'], ['cn', 'Credit Note', 'Credit Note', 'debit'],
+    expect(body.tabs.map((t) => [t.key, t.label, t.base_type, t.side, t.files])).toEqual([
+      ['invoice', 'Invoice', 'Sales', 'credit', true], ['payment', 'Payments', 'Payment', 'debit', true], ['receipt', 'Receipts', 'Receipt', 'credit', true],
+      ['dn', 'Debit Note', 'Debit Note', 'credit', true], ['cn', 'Credit Note', 'Credit Note', 'debit', true], ['journal', 'Journal', 'Journal', 'both', false],
     ]);
     const sales = tabOf(body, 'invoice');
     expect(sales.months.map((m) => m.month)).toEqual([
@@ -174,7 +193,12 @@ describe('The months', () => {
     expect(monthOf(receipts, '2026-07')).toMatchObject({ vouchers: 1, credit_paise: 70000, debit_paise: 0 });
     expect(monthOf(receipts, '2026-08')).toMatchObject({ vouchers: 2, credit_paise: 135000, debit_paise: 0 });
     expect(receipts.totals).toMatchObject({ vouchers: 3, credit_paise: 205000 });
-    expect(body.tabs.reduce((a, t) => a + t.totals.vouchers, 0)).toBe(11);
+    // A journal balances: its total debits, on both sides. 520 + 300 in August.
+    const journals = tabOf(body, 'journal');
+    expect(monthOf(journals, '2026-07')).toMatchObject({ vouchers: 1, debit_paise: 1000, credit_paise: 1000 });
+    expect(monthOf(journals, '2026-08')).toMatchObject({ vouchers: 2, debit_paise: 82000, credit_paise: 82000 });
+    expect(journals.totals).toMatchObject({ vouchers: 3, debit_paise: 83000, credit_paise: 83000 });
+    expect(body.tabs.reduce((a, t) => a + t.totals.vouchers, 0)).toBe(14);
   });
 
   test('needs attention: no narration where the check asks for one, or no file', async () => {
@@ -184,6 +208,11 @@ describe('The months', () => {
     expect(monthOf(sales, '2026-04')).toMatchObject({ no_narration: 0, no_file: 1, needs_attention: 1 });
     expect(monthOf(sales, '2026-05')).toMatchObject({ no_narration: 0, no_file: 1, needs_attention: 1 });
     expect(monthOf(sales, '2026-07')).toMatchObject({ no_narration: 1, no_file: 2, needs_attention: 2 });
+
+    // A journal takes no file here: only its missing narration counts.
+    const journals = tabOf((await months(viewer.token)).body, 'journal');
+    expect(monthOf(journals, '2026-07')).toMatchObject({ no_narration: 0, no_file: 0, needs_attention: 0 });
+    expect(monthOf(journals, '2026-08')).toMatchObject({ no_narration: 1, no_file: 0, needs_attention: 1 });
 
     // Only Payments need a narration: the July invoice without one no longer counts it.
     await db.execute('UPDATE narration_settings SET types = \'["Payment"]\' WHERE id = 1');
@@ -289,6 +318,32 @@ describe('A month’s vouchers', () => {
     expect(july.rows[0]).toMatchObject({ number: '77', ledger: ZEPTO, amount_paise: 70000, city: 'Pune' });
   });
 
+  test('a journal shows the ledgers it debits and the ones it credits, and its whole amount', async () => {
+    const { status, body } = await vouchersOf(viewer.token, 'journal', '2026-08');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ tab: 'journal', counts: { all: 2, needs_attention: 1 }, totals: { vouchers: 2, amount_paise: 82000 }, einvoice_unread: 0 });
+    const [j2, j3] = body.rows; // no Stock Journal
+    // No party in Tally: several ledgers each side, and not the stored total of one line.
+    expect(j2).toMatchObject({
+      number: '1424', debit_ledgers: ['ATT Salary', 'ATT Bonus'], credit_ledgers: ['ATT Salary Payable', 'ATT PF Payable'], ledger: 'ATT Salary', amount_paise: 52000, city: null, narration_missing: true, needs_attention: true,
+    });
+    expect(j2.ledgers).toEqual(['ATT Salary', 'ATT Bonus', 'ATT Salary Payable', 'ATT PF Payable']);
+    // One ledger, debited and credited: on both sides. No file, but nothing to do.
+    expect(j3).toMatchObject({
+      number: '7', voucher_type: 'Bill Adjustment', debit_ledgers: [SUPPLIER], credit_ledgers: [SUPPLIER], ledgers: [SUPPLIER], amount_paise: 30000, city: 'Surat', has_file: false, needs_attention: false,
+    });
+    // TDS: the customer is on the credit side, and gives the city.
+    const july = (await vouchersOf(viewer.token, 'journal', '2026-07')).body;
+    expect(july.rows).toHaveLength(1);
+    expect(july.rows[0]).toMatchObject({
+      number: '1423', debit_ledgers: ['ATT TDS Receivable'], credit_ledgers: [ZEPTO], ledger: ZEPTO, amount_paise: 1000, city: 'Pune',
+    });
+    // Found by a ledger on either side; "needs attention" agrees with the month.
+    expect((await vouchersOf(viewer.token, 'journal', '2026-08', '&q=bonus')).body.rows.map((r) => r.guid)).toEqual(['aj2']);
+    expect((await vouchersOf(viewer.token, 'journal', '2026-08', '&q=pf payable')).body.rows.map((r) => r.guid)).toEqual(['aj2']);
+    expect((await vouchersOf(viewer.token, 'journal', '2026-08', '&only=attention')).body.rows.map((r) => r.guid)).toEqual(['aj2']);
+  });
+
   test('city: the ledger’s in Tally, else the invoice’s ROMS PO, else the party’s latest PO', async () => {
     const july = (await vouchersOf(viewer.token, 'invoice', '2026-07')).body.rows;
     expect(july.find((r) => r.guid === 'as2')).toMatchObject({ city: 'Pune', city_from: 'po', pincode: '411001' });
@@ -349,7 +404,7 @@ describe('A month’s vouchers', () => {
   });
 
   test('an unknown tab or a month outside the year is refused', async () => {
-    expect((await vouchersOf(viewer.token, 'journal', '2026-07')).status).toBe(400);
+    expect((await vouchersOf(viewer.token, 'contra', '2026-07')).status).toBe(400);
     expect((await vouchersOf(viewer.token, 'invoice', '2027-05')).status).toBe(400);
     expect((await vouchersOf(viewer.token, 'invoice', 'July')).status).toBe(400);
   });

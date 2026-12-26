@@ -1,7 +1,7 @@
 // Purchase Reports: the records on one page (Warehouse or Stitching) -- one
 // per ROMS line, listed by delivery -- with the line from RAMS's copy of ROMS,
-// its files, the bill check and the approvals: filtered by financial year,
-// month, company, status and search, counted per status and paged in the
+// its files, comments, the bill check and the approvals: filtered by financial
+// year, month, company, status and search, counted per status and paged in the
 // database.
 const { lastChanges } = require('../services/lastChange');
 const {
@@ -119,6 +119,22 @@ async function filesFor(client, ids) {
   return out;
 }
 
+// The comments on many records at once, oldest first: Map(recordId -> [comment]).
+async function commentsFor(client, ids) {
+  const out = new Map();
+  for (const part of chunked(ids)) {
+    const rows = await rowsOf(client, `SELECT c.id, c.record_id, c.text, c.created_at, u.name
+                                         FROM purchase_comments c LEFT JOIN users u ON u.id = c.created_by
+                                        WHERE c.record_id IN (${marks(part.length)}) ORDER BY c.id`, part);
+    for (const r of rows) {
+      const id = Number(r.record_id);
+      if (!out.has(id)) out.set(id, []);
+      out.get(id).push({ id: Number(r.id), text: r.text, name: r.name ?? null, at: r.created_at });
+    }
+  }
+  return out;
+}
+
 const SELECT_RECORD = `
   SELECT r.*, ck.name AS checked_by_name, pa.name AS purchase_approved_by_name, aa.name AS accounts_approved_by_name,
          sb.name AS sent_back_by_name
@@ -134,7 +150,7 @@ const uniq = (list) => [...new Set(list.filter((v) => v != null && v !== ''))];
 
 // One record (one line) for the page. A removed record shows its line as it
 // was when checked.
-function shape(r, lines, files, last) {
+function shape(r, lines, files, comments, last) {
   const id = Number(r.id);
   const snapshot = parse(r.snapshot);
   const shown = lines.length ? lines : ((snapshot && snapshot.lines) || []).map((l) => ({ ...l, removed: true }));
@@ -162,6 +178,8 @@ function shape(r, lines, files, last) {
     companies: uniq(shown.map((l) => l.company)),
     lines: shown,
     files,
+    // What people wrote on the line, oldest first (comments.js).
+    comments,
     check: r.checked_at ? { ...stamp(r.checked_by, r.checked_by_name, r.checked_at), note: r.check_note || null } : null,
     // The note of a send that was recalled: kept for the next send.
     draft_note: !r.checked_at && r.check_note ? r.check_note : null,
@@ -177,10 +195,13 @@ function shape(r, lines, files, last) {
 
 async function shapeAll(client, rows) {
   const ids = rows.map((r) => Number(r.id));
-  const [lines, files, last] = await Promise.all([
-    linesFor(client, ids), filesFor(client, ids), lastChanges(client, 'purchase_records', ids),
+  const [lines, files, comments, last] = await Promise.all([
+    linesFor(client, ids), filesFor(client, ids), commentsFor(client, ids), lastChanges(client, 'purchase_records', ids),
   ]);
-  return rows.map((r) => shape(r, lines.get(Number(r.id)) || [], files.get(Number(r.id)) || [], last.get(String(r.id))));
+  return rows.map((r) => {
+    const id = Number(r.id);
+    return shape(r, lines.get(id) || [], files.get(id) || [], comments.get(id) || [], last.get(String(r.id)));
+  });
 }
 
 // Deliveries newest first, each one's lines together in ROMS's order. (A

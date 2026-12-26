@@ -26,6 +26,18 @@ function NarrationCell({ r }) {
   return <span title="The narration check (Admin → Tally companies) doesn’t ask this voucher for one" className="text-gray-400">No</span>;
 }
 
+// The first ledger, and how many more there are (all of them on hover).
+function LedgerCell({ ledgers }) {
+  return (
+    <td className={`${td} max-w-[18rem]`}>
+      {ledgers[0] || <span className="text-gray-400">—</span>}
+      {ledgers.length > 1 && (
+        <span title={ledgers.join('\n')} className="block text-xs text-gray-400 cursor-help">+{ledgers.length - 1} more</span>
+      )}
+    </td>
+  );
+}
+
 // Ticks every row on this page, or none; half-ticked when some are.
 function PageTick({ rows, selected, onSelect }) {
   const box = useRef(null);
@@ -49,7 +61,9 @@ function PageTick({ rows, selected, onSelect }) {
 /**
  * One tab's vouchers in one month: number and date, ledger, city, amount,
  * e-invoice, files, narration and the last change made in RAMS. A row without
- * a file is orange. `rows` is the page to show of `total` (after the
+ * a file is orange. Journals (tab.side 'both') show the ledgers debited and
+ * credited in place of the ledger, and (tab.files false) have no files: no
+ * column, no ticks, no orange. `rows` is the page to show of `total` (after the
  * "needs attention only" and search filters). Whoever may attach files can
  * tick vouchers (`selected`, a Set of guids, kept by the page) and add one
  * file for all of them -- a bill several vouchers share -- through the bar
@@ -61,12 +75,14 @@ export default function MonthVouchers({
   selected = new Set(), selectedRows = [], onSelect, onCommon,
 }) {
   const what = (r) => `${tab.label === 'Invoice' ? 'Invoice' : r.voucher_type} ${r.number || ''}`.trim();
-  const ticks = canFiles && onSelect;
+  const twoSided = tab.side === 'both';
+  const files = tab.files !== false;
+  const ticks = files && canFiles && onSelect;
   const head = [
     ...(ticks ? [{ label: <PageTick rows={rows} selected={selected} onSelect={onSelect} />, className: 'w-8' }] : []),
-    tab.number_label, 'Ledger', 'City', { label: 'Amount', right: true },
+    tab.number_label, ...(twoSided ? ['Debit ledger', 'Credit ledger'] : ['Ledger']), 'City', { label: 'Amount', right: true },
     ...(tab.einvoice ? ['E-Invoice (Ack No)'] : []),
-    tab.key === 'invoice' ? 'Invoice PDF' : 'Files', 'Narration', LAST_UPDATED,
+    ...(files ? [tab.key === 'invoice' ? 'Invoice PDF' : 'Files'] : []), 'Narration', LAST_UPDATED,
   ];
   return (
     <section aria-label={`${tab.label} · ${data?.label || ''}`}>
@@ -111,7 +127,7 @@ export default function MonthVouchers({
         )}
       >
         {rows.map((r) => (
-          <tr key={r.guid} className={`border-b border-gray-100 align-top ${r.has_file ? '' : NO_FILE.row}`}>
+          <tr key={r.guid} className={`border-b border-gray-100 align-top ${!files || r.has_file ? '' : NO_FILE.row}`}>
             {ticks && (
               <td className={td}>
                 <input
@@ -127,12 +143,12 @@ export default function MonthVouchers({
               <span className="font-medium">{r.number || '(no number)'}</span>
               <p className="text-xs text-gray-400">{formatDay(r.date)}{r.voucher_type !== tab.base_type ? ` · ${r.voucher_type}` : ''}</p>
             </td>
-            <td className={`${td} max-w-[18rem]`}>
-              {r.ledger || <span className="text-gray-400">—</span>}
-              {r.ledgers.length > 1 && (
-                <span title={r.ledgers.join('\n')} className="block text-xs text-gray-400 cursor-help">+{r.ledgers.length - 1} more</span>
-              )}
-            </td>
+            {twoSided ? (
+              <>
+                <LedgerCell ledgers={r.debit_ledgers} />
+                <LedgerCell ledgers={r.credit_ledgers} />
+              </>
+            ) : <LedgerCell ledgers={r.ledgers} />}
             <td className={td}>
               {r.city ? (
                 <span title={[CITY_FROM[r.city_from], r.pincode && `PIN ${r.pincode}`].filter(Boolean).join(' · ')} className="cursor-help">
@@ -143,9 +159,11 @@ export default function MonthVouchers({
             </td>
             <td className={num}>{formatRupees(r.amount_paise)}</td>
             {tab.einvoice && <td className={td}><EInvoiceCell einvoice={r.einvoice} what={what(r)} /></td>}
-            <td className={td}>
-              <FilesCell files={r.files} what={what(r)} flagged={!r.has_file} canFiles={canFiles} onOpen={() => onFiles(r)} onCamera={onCamera ? () => onCamera(r) : undefined} />
-            </td>
+            {files && (
+              <td className={td}>
+                <FilesCell files={r.files} what={what(r)} flagged={!r.has_file} canFiles={canFiles} onOpen={() => onFiles(r)} onCamera={onCamera ? () => onCamera(r) : undefined} />
+              </td>
+            )}
             <td className={td}><NarrationCell r={r} /></td>
             <td className={td}>
               <LastUpdatedCell
@@ -156,7 +174,7 @@ export default function MonthVouchers({
           </tr>
         ))}
       </ReportTable>
-      <Legend items={[]} withNarration withNoFile className="mt-2" />
+      <Legend items={[]} withNarration withNoFile={files} className="mt-2" />
       <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPage} onPageSizeChange={onPageSize} />
     </section>
   );

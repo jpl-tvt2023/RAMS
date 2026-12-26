@@ -9,12 +9,14 @@ import * as purchases from '../../../api/purchases.api';
 import * as filesApi from '../../../api/files.api';
 import toast from 'react-hot-toast';
 import { saveBlob } from '../../../utils/saveBlob';
+import { downloadTable } from '../../../utils/download';
 import { currentMonthIst } from '../../../utils/formatters';
 
 vi.mock('../../../api/purchases.api', () => ({
   getPurchaseRecords: vi.fn(), getPurchaseRecord: vi.fn(), refreshPurchases: vi.fn(), saveBillChecks: vi.fn(), approvePurchaseRecords: vi.fn(), sendBackPurchaseRecord: vi.fn(),
-  recallPurchaseRecords: vi.fn(),
+  recallPurchaseRecords: vi.fn(), addPurchaseComment: vi.fn(),
 }));
+vi.mock('../../../utils/download', () => ({ downloadTable: vi.fn(async (...args) => (await vi.importActual('../../../utils/download')).downloadTable(...args)) }));
 vi.mock('../../../api/files.api', () => ({ uploadFile: vi.fn(), fetchFile: vi.fn(), deleteFile: vi.fn() }));
 vi.mock('../../../api/audit.api', () => ({ getEntityHistory: vi.fn().mockResolvedValue([]) }));
 vi.mock('../../../utils/saveBlob', () => ({ saveBlob: vi.fn() }));
@@ -29,7 +31,7 @@ const rec = (over) => {
     id: 1, kind: 'receipts', status: 'to_check', label: 'Incoming 01/july (Shree Socks) — Socks', date: '2026-09-08 06:00:00', incoming: '01/july',
     delivery: { key: 'inc:warehouse:6:01/july', at: '2026-09-08 06:00:00', label: 'Incoming 01/july (Shree Socks)' },
     no_incoming: false, billing: ['121'], vendor: 'Shree Socks', party: null, companies: ['Roymax'], lines: [line()],
-    files: [], check: null, purchase_approval: null, accounts_approval: null, sent_back: null, changed: null, last_change: null, ...over,
+    files: [], comments: [], check: null, purchase_approval: null, accounts_approval: null, sent_back: null, changed: null, last_change: null, ...over,
   };
   return r;
 };
@@ -48,6 +50,19 @@ const ROWS = [
   // Sent back by the Purchase Head: in the checker's queue, red.
   one(5, 'IN-4', { status: 'to_check', check: { name: 'Asha', at: '2026-11-20 05:00:00' }, sent_back: { name: 'Pia', at: '2026-11-21 05:00:00', step: 'purchase', reason: 'Rate is 20 on the bill' } }),
 ];
+const CHALLAN = rec({
+  id: 9, kind: 'challan', status: 'with_accounts_head', incoming: 'PCL151', party: 'Mahakali creation', label: 'Challan 003 from Mahakali creation — Handkerchief',
+  delivery: { key: 'chal:9', at: '2026-09-30 06:00:00', label: 'Challan 003 from Mahakali creation' }, billing: ['003'],
+  lines: [line({ key: 'c1', billing: '003', from_stage: 'Stitching', to_stage: 'Warehouse', qty: 1700, uom: 'dz', rate: 11 })],
+});
+const SAID = [
+  { id: 1, text: 'Vendor will send a new bill', name: 'Asha', at: '2026-11-20 05:00:00' },
+  { id: 2, text: 'Fine by me', name: 'Pia', at: '2026-11-21 05:00:00' },
+  { id: 3, text: 'Paid on 22 Nov', name: null, at: '2026-11-22 05:00:00' },
+];
+const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+// A row's cell under this header (a delivery's first row, which has every cell).
+const cellOf = (text, header) => rowOf(text).children[headers().indexOf(header)];
 const BILL = [{ id: 41, name: 'bill.pdf', kind: 'pdf', size: 900 }];
 const answer = (rows = ROWS, over = {}) => ({
   rows, total: rows.length, page: 1, page_size: 50,
@@ -89,10 +104,9 @@ describe('Purchase Reports', () => {
     expect(rowOf('IN-2').className).not.toMatch(/bg-(green|red)-50/);
 
     // No Files column; the Note column tells each line's story, one note per stage.
-    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).not.toContain('Files');
-    expect(headers).not.toContain('Status');
-    expect(headers).toContain('Note');
+    expect(headers()).not.toContain('Files');
+    expect(headers()).not.toContain('Status');
+    expect(headers()).toContain('Note');
     expect(within(rowOf('01/july')).getByText('No bill attached')).toBeInTheDocument();
     expect(within(rowOf('IN-2')).getByText('Bill attached · 1 file')).toBeInTheDocument();
     expect(within(rowOf('IN-2')).getByText('Sent for approval by Asha')).toBeInTheDocument();
@@ -380,6 +394,96 @@ describe('Purchase Reports', () => {
     expect(within(rowOf('PCL151')).getByText('Approved by Pia')).toBeInTheDocument();
     expect(within(rowOf('PCL151')).getByText('Pending approval')).toBeInTheDocument();
     expect(within(rowOf('PCL151')).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  test('Bill No and Challan No are a column each: Challan No only on Stitching, and in Excel and the bill window too', async () => {
+    const u = userEvent.setup();
+    const excel = async () => {
+      downloadTable.mockClear();
+      await u.click(screen.getByRole('button', { name: /Download Excel/ }));
+      await waitFor(() => expect(downloadTable).toHaveBeenCalled());
+      const [, columns, rows] = downloadTable.mock.calls[0];
+      return { names: columns.map(([h]) => h), rows: rows.map((r) => Object.fromEntries(columns.map(([h, value]) => [h, value(r)]))) };
+    };
+    purchases.getPurchaseRecords.mockResolvedValue(answer([one(3, 'IN-2', { comments: SAID })]));
+    const warehouse = renderWithProviders(<PurchaseReport page="warehouse" />, { user: VIEWER });
+    await screen.findByText('IN-2');
+    expect(headers()).toEqual(['Incoming', 'Date', 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Comments', 'Actions']);
+    expect(cellOf('IN-2', 'Bill No')).toHaveTextContent(/^121$/);
+    expect(screen.getByPlaceholderText('Incoming, bill no, PO, article, vendor')).toBeInTheDocument();
+    let sheet = await excel();
+    expect(sheet.names).toContain('Bill No');
+    expect(sheet.names).not.toContain('Challan No');
+    expect(sheet.rows[0]).toMatchObject({ 'Bill No': '121' });
+    expect(sheet.rows[0].Comments).toMatch(/^Asha, 20 Nov 2026.*: Vendor will send a new bill · Pia, .*: Fine by me · Someone, .*: Paid on 22 Nov$/);
+    warehouse.unmount();
+
+    // Stitching: a receipt has a Bill No, a challan a Challan No, with its stages.
+    purchases.getPurchaseRecords.mockResolvedValue(answer([one(3, 'IN-2'), CHALLAN]));
+    purchases.getPurchaseRecord.mockResolvedValue({ ...CHALLAN, delivery_lines: [{ id: 9, status: 'with_accounts_head', files: 1, received: null, ...CHALLAN.lines[0] }] });
+    renderWithProviders(<PurchaseReport page="stitching" />, { user: VIEWER });
+    await screen.findByText('PCL151');
+    expect(headers().slice(0, 5)).toEqual(['Incoming', 'Date', 'Bill No', 'Challan No', 'PO']);
+    expect(headers()).toHaveLength(16);
+    expect([cellOf('IN-2', 'Bill No').textContent, cellOf('IN-2', 'Challan No').textContent]).toEqual(['121', '—']);
+    expect([cellOf('PCL151', 'Bill No').textContent, cellOf('PCL151', 'Challan No').textContent]).toEqual(['—', '003Stitching → Warehouse']);
+    expect(screen.getByPlaceholderText('Incoming, bill or challan no, PO, article, vendor')).toBeInTheDocument();
+    sheet = await excel();
+    expect(sheet.rows.map((r) => [r['Bill No'], r['Challan No']])).toEqual([['121', ''], ['', '003']]);
+    await u.click(within(rowOf('PCL151')).getByRole('button', { name: /^View bill: / }));
+    const dialog = screen.getByRole('dialog', { name: 'Bill — Challan 003 from Mahakali creation' });
+    expect(within(dialog).getByRole('columnheader', { name: 'Challan No' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('columnheader', { name: 'Bill No' })).not.toBeInTheDocument();
+  });
+
+  test('Comments: the latest two on the row, all in the window; a Viewer reads them and can\'t add one', async () => {
+    purchases.getPurchaseRecords.mockResolvedValue(answer([one(3, 'IN-2', { comments: SAID }), one(4, 'IN-3')]));
+    const u = userEvent.setup();
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user: VIEWER });
+    await screen.findByText('IN-2');
+    const shown = within(within(rowOf('IN-2')).getByRole('list', { name: 'Comments' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toMatch(/^Fine by mePia, 21 Nov 2026/);
+    expect(shown[1]).toMatch(/^Paid on 22 NovSomeone, 22 Nov 2026/);
+    // Nothing to read or do on a line with none.
+    expect(cellOf('IN-3', 'Comments')).toHaveTextContent(/^—$/);
+    await u.click(within(rowOf('IN-2')).getByRole('button', { name: /^View comments \(3\): Incoming IN-2/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Comments — Incoming IN-2 (Shree Socks) — Socks' });
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(dialog).getByText('Vendor will send a new bill')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Add comment' })).not.toBeInTheDocument();
+  });
+
+  test('the checker comments on an approved line; the lines they ticked stay ticked, and a failure keeps the text', async () => {
+    purchases.addPurchaseComment.mockRejectedValueOnce({ response: { data: { message: 'No connection' } } }).mockResolvedValue({});
+    const u = userEvent.setup();
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user: ACCOUNTANT });
+    await screen.findByText('IN-3');
+    await u.click(within(rowOf('IN-4')).getByRole('checkbox'));
+    await u.click(within(rowOf('IN-3')).getByRole('button', { name: /^Add comment: Incoming IN-3/ }));
+    const dialog = screen.getByRole('dialog', { name: /^Comments — Incoming IN-3/ });
+    expect(within(dialog).getByText('No comments on this line yet.')).toBeInTheDocument();
+    const add = within(dialog).getByRole('button', { name: 'Add comment' });
+    expect(add).toBeDisabled();
+    await u.type(within(dialog).getByLabelText('Add a comment'), '  Paid on 26 Dec ');
+    await u.click(add);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No connection'));
+    expect(within(dialog).getByLabelText('Add a comment')).toHaveValue('  Paid on 26 Dec ');
+
+    const reads = purchases.getPurchaseRecords.mock.calls.length;
+    await u.click(within(dialog).getByRole('button', { name: 'Add comment' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Comment added'));
+    expect(purchases.addPurchaseComment).toHaveBeenLastCalledWith(4, 'Paid on 26 Dec');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(purchases.getPurchaseRecords.mock.calls.length).toBe(reads + 1));
+    expect(within(rowOf('IN-4')).getByRole('checkbox')).toBeChecked();
+  });
+
+  test.each([['Purchase Head', PURCHASE_HEAD], ['Accountant Head', ACCOUNTANT_HEAD]])('the %s can comment, on any line', async (_, user) => {
+    renderWithProviders(<PurchaseReport page="warehouse" />, { user });
+    await screen.findByText('IN-3');
+    expect(screen.getAllByRole('button', { name: /^Add comment: / })).toHaveLength(5);
   });
 
   test('another year opens on All months; Excel downloads the lines with the period in the name', async () => {

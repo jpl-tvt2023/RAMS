@@ -67,6 +67,12 @@ export function deliveryRuns(rows) {
   return runs;
 }
 
+// The vendor's Bill No and a challan's number, a column each (the user,
+// 2026-12-26). ROMS has only one of them on a line: the bill on a receipt, the
+// challan no on a challan. The server sends whichever it is as line.billing.
+export const billNo = (r) => (r.kind === 'challan' ? null : r.lines?.[0]?.billing || null);
+export const challanNo = (r) => (r.kind === 'challan' ? r.lines?.[0]?.billing || null : null);
+
 // "2,450" / "12.5" -- quantities and rates as ROMS shows them, no rounding away.
 export const numText = (v) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 3 }));
 
@@ -116,6 +122,9 @@ export const SEND_BACK_FROM = {
   accounts: ['with_accounts_head', 'approved'],
 };
 export const maySendBack = (r, step, can) => Boolean(can[step]) && SEND_BACK_FROM[step].includes(r.status);
+// Whoever works on lines -- the checker or either head -- may comment on one,
+// at any stage (the user, 2026-12-26). Everyone else reads the comments.
+export const mayComment = (can) => Boolean(can.check || can.purchase || can.accounts);
 
 // "Sent back by Pia (Purchase Head): reason". RAMS itself sent back the lines
 // that had reached a head with no bill (migration 024).
