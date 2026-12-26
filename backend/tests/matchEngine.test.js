@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { matchAll, countOutcomes } = require('../src/matching/engine');
 const { DEFAULTS } = require('../src/services/matchSettings');
+const { linesOf, inLine, joinedForm } = require('../src/matching/bills');
 
 // Fixtures modelled on the Phase 0 findings (real MH/HR/WB data): invoice
 // numbers NNN/RM/26-27, Buyer's Order No carrying the PO number, staff typing
@@ -341,6 +342,135 @@ describe("a person's decision wins", () => {
   test('a confirmed invoice deleted in Tally is flagged', () => {
     const decisions = [{ target_kind: 'po', target_id: 'G1', company_id: 1, voucher_guid: 'gone', status: 'confirmed' }];
     expect(result(run({ pos: [po('G1')], decisions }), 'G1')).toMatchObject({ outcome: 'review', reason: 'confirmed_gone' });
+  });
+
+  // The S417 kind: one marketplace PO billed on two invoices, both typed into
+  // ROMS's Bill No on one line.
+  describe('a PO billed on several invoices', () => {
+    const typed = '1497/RM/26-27A-1576/RM/26-27B';
+    const first = sale('1497/RM/26-27', { orders: ['CPDPO310060'], date: '2026-07-02', items: [{ item: 'RMWB003001 ITEM CODE-10192283 PID-611318', qty: 4 }] });
+    const second = sale('1576/RM/26-27', { orders: ['CPDPO310060'], date: '2026-07-09', items: [{ item: 'RMWB003001 ITEM CODE-10192283 PID-611318', qty: 6 }] });
+    const both = (id, vouchers = [second, first]) => vouchers.map((v) => ({ target_kind: 'po', target_id: id, company_id: 1, voucher_guid: v.guid, status: 'confirmed' }));
+    const s417 = (overrides = {}) => po('S417', { vendor_po_id: 'CPDPO310060', bill_no: typed, ...overrides });
+
+    const BILLS = '1497/RM/26-27\n1576/RM/26-27';
+    const DATES = '2026-07-02\n2026-07-09';
+
+    test('waits for a person, who can link them all: the oldest is first, no check complains, and ROMS gets a line for each', () => {
+      expect(result(run({ pos: [s417()], vouchers: [first, second] }), 'S417')).toMatchObject({ outcome: 'review', reason: 'several_invoices' });
+
+      for (const decisions of [both('S417'), both('S417', [first, second])]) {
+        const out = run({ pos: [s417()], vouchers: [second, first], decisions });
+        const r = result(out, 'S417');
+        expect(r).toMatchObject({ outcome: 'linked', method: 'person', voucher_number: '1497/RM/26-27' });
+        // Staff's way of typing both on one line is a form of the two numbers.
+        expect(r.fill).toEqual({ field: 'bill_no', current: typed, current_date: null, value: BILLS, date: DATES, kind: 'replace' });
+        expect(r.detail.invoices.map((v) => v.number)).toEqual(['1497/RM/26-27', '1576/RM/26-27']);
+        expect(r.detail.notes).toEqual([]); // 4 + 6 of the PO's 10
+        expect(out.links.map((l) => l.voucher_guid)).toEqual([first.guid, second.guid]);
+      }
+    });
+
+    test('what ROMS holds decides the write: blank, a form of the bills, already so, or something else', () => {
+      const third = sale('1700/RM/26-27', { orders: ['CPDPO310060'], date: '2026-07-12', items: [] });
+      const kindOf = (bill_no, vouchers = [first, second]) => result(run({
+        pos: [s417({ bill_no })], vouchers: [first, second, third], decisions: both('S417', vouchers),
+      }), 'S417').fill.kind;
+      expect(kindOf(null)).toBe('fill');
+      expect(kindOf('1497')).toBe('replace'); // one of them, short: the other is added
+      expect(kindOf('1576/RM/26-27\n1497')).toBe('replace'); // both, another order
+      expect(kindOf(BILLS)).toBe('same');
+      expect(kindOf(BILLS, [first, second, third])).toBe('replace'); // a third is added
+      // Never written without a person: a number that is none of them, on its
+      // own line or on staff's one line, or one that was unlinked.
+      expect(kindOf('1497/RM/26-27\n1577/RM/26-27')).toBe('differs');
+      expect(kindOf('1497/RM/26-27A-1577/RM/26-27B')).toBe('differs');
+      expect(kindOf(BILLS, [first])).toBe('differs');
+      expect(kindOf(BILLS, [first, third])).toBe('differs');
+    });
+
+    test('both numbers on one line are recognised only when each is there whole', () => {
+      const two = ['1497/RM/26-27', '1576/RM/26-27'];
+      for (const v of ['1497/RM/26-27A-1576/RM/26-27B', '1576/rm/26-27 - 1497/rm/26-27', '1497/RM/26-27-1576/RM/26-27', '1497/RM/26-271576/RM/26-27']) expect(joinedForm(v, two)).toBe(true);
+      for (const v of ['1497/RM/26-27', '1497-1576', '1497/RM/26-27A-1576/RM/26-27B-1600', '1497/RM/26-27 AB 1576/RM/26-27', '11497/RM/26-27A-1576/RM/26-27B', '']) expect(joinedForm(v, two)).toBe(false);
+      expect(joinedForm('1497/RM/26-27A', ['1497/RM/26-27'])).toBe(false); // for one, howTyped decides
+      expect(joinedForm('97/RM/26-27A-1497/RM/26-27B', ['97/RM/26-27', '1497/RM/26-27'])).toBe(true);
+      expect(linesOf(' a \r\n\n b')).toEqual(['a', 'b']);
+      expect([inLine(BILLS), inLine(null)]).toEqual(['1497/RM/26-27, 1576/RM/26-27', '']);
+    });
+
+    test('ROMS already lists both, and nobody has linked them: a person does, as always', () => {
+      const listed = (overrides) => s417({ bill_no: BILLS, bill_date: DATES, ...overrides });
+      const out = run({ pos: [listed()], vouchers: [first, second] });
+      const r = result(out, 'S417');
+      expect(r).toMatchObject({ outcome: 'review', reason: 'bills_listed', detail: { params: { typed: BILLS, count: 2 } } });
+      expect(r.detail.candidates.map((c) => c.number)).toEqual(['1497/RM/26-27', '1576/RM/26-27']);
+      expect(r.detail.how.filter((h) => h.code === 'bill_no').map((h) => h.params.typed)).toEqual(['1497/RM/26-27', '1576/RM/26-27']);
+      expect(out.links).toEqual([]);
+      // By the Bill No alone too.
+      expect(result(run({ pos: [listed({ vendor_po_id: 'OTHER' })], vouchers: [first, second] }), 'S417')).toMatchObject({ reason: 'bills_listed' });
+
+      // One not in Tally yet: that one is waited for, from the latest date.
+      const early = result(run({ pos: [listed()], vouchers: [first], today: '2026-07-10' }), 'S417');
+      expect(early).toMatchObject({ outcome: 'waiting', reason: 'bill_waiting', detail: { params: { typed: '1576/RM/26-27' } } });
+      expect(early.detail.candidates).toHaveLength(1);
+      expect(result(run({ pos: [listed()], vouchers: [first], today: '2026-12-01' }), 'S417')).toMatchObject({
+        outcome: 'review', reason: 'bill_not_in_tally', detail: { params: { typed: '1576/RM/26-27', since: '2026-07-09' } },
+      });
+      expect(result(run({ pos: [listed()], vouchers: [], today: '2026-12-01' }), 'S417')).toMatchObject({ reason: 'bill_not_in_tally', detail: { params: { typed: BILLS } } });
+
+      const rejected = both('S417').map((d) => ({ ...d, status: 'rejected' }));
+      expect(result(run({ pos: [listed()], vouchers: [first, second], decisions: rejected }), 'S417')).toMatchObject({ reason: 'rejected_all' });
+    });
+
+    test('the bills ROMS lists on one PO are not offered to another row of the same marketplace PO', () => {
+      const third = sale('1700/RM/26-27', { orders: ['CPDPO310060'] });
+      const out = run({ pos: [s417({ bill_no: BILLS, bill_date: DATES }), po('S500', { vendor_po_id: 'CPDPO310060 - DN' })], vouchers: [first, second, third] });
+      expect(result(out, 'S500')).toMatchObject({ outcome: 'linked', voucher_number: '1700/RM/26-27' });
+    });
+
+    test('one invoice carries no list, so its stored result is as it always was', () => {
+      const r = result(run({ pos: [s417()], vouchers: [first, second], decisions: both('S417', [first]) }), 'S417');
+      expect(r.detail).not.toHaveProperty('invoices');
+      expect(r.detail.notes).toEqual(['split']);
+      expect(r.fill.kind).toBe('differs');
+    });
+
+    test('more pieces together than the PO has is a note: the second may have replaced the first', () => {
+      const again = sale('1600/RM/26-27', { orders: ['CPDPO310060'], items: [{ item: 'RMWB003001 ITEM CODE-10192283 PID-611318', qty: 10 }] });
+      const r = result(run({ pos: [s417()], vouchers: [first, again], decisions: both('S417', [first, again]) }), 'S417');
+      expect(r).toMatchObject({ outcome: 'linked' });
+      expect(r.detail.notes).toEqual(['qty']);
+      expect(r.detail.checks.find((c) => c.code === 'qty').params).toEqual({ po_qty: 10, invoice_qty: 14, invoices: 2 });
+    });
+
+    test('one of them gone from Tally puts the PO back to a person, saying how many', () => {
+      const out = run({ pos: [s417()], vouchers: [first], decisions: both('S417') });
+      expect(result(out, 'S417')).toMatchObject({ outcome: 'review', reason: 'confirmed_gone', detail: { params: { count: 1, of: 2 } } });
+      expect(out.links).toEqual([]);
+    });
+
+    test('another row of the same marketplace PO takes neither', () => {
+      const third = sale('1700/RM/26-27', { orders: ['CPDPO310060'] });
+      const out = run({ pos: [s417(), po('S500', { vendor_po_id: 'CPDPO310060 - DN' })], vouchers: [first, second, third], decisions: both('S417') });
+      expect(result(out, 'S500')).toMatchObject({ outcome: 'linked', voucher_number: '1700/RM/26-27' });
+      expect(result(out, 'S417').detail.notes).toEqual([]);
+    });
+
+    test('its return takes the credit note against either invoice, and names the right one', () => {
+      const pos = [s417({ grn_status: 'Returned to Vendor' })];
+      const rtv = [{ id: 31, po_id: 'S417' }];
+      const cn = creditNote('835', '1576/RM/26-27');
+      const linked = result(run({ pos, vouchers: [first, second, cn], rtv, decisions: both('S417') }), 31, 'rtv');
+      expect(linked).toMatchObject({ outcome: 'linked', method: 'agst_ref', voucher_number: '835' });
+      expect(linked.detail.how).toEqual([{ code: 'agst_ref', params: { invoice: '1576/RM/26-27' } }]);
+
+      const none = result(run({ pos, vouchers: [first, second], rtv, decisions: both('S417') }), 31, 'rtv');
+      expect(none).toMatchObject({ reason: 'no_cn_yet', detail: { params: { invoice: '1497/RM/26-27, 1576/RM/26-27' } } });
+
+      const each = result(run({ pos, vouchers: [first, second, cn, creditNote('836', '1497/RM/26-27')], rtv, decisions: both('S417') }), 31, 'rtv');
+      expect(each).toMatchObject({ outcome: 'review', reason: 'several_cns', detail: { params: { count: 2, invoices: 2 } } });
+    });
   });
 });
 

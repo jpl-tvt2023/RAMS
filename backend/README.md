@@ -93,7 +93,7 @@ RAMS links each ROMS PO to the Tally sales invoice that billed it, and each RTV 
 - **The API (`/api/matching`):**
   - `summary`, `results` (+ `/:kind/:id`), `vouchers` (search)
   - `run`
-  - `results/:kind/:id/confirm|pick|reject|undo`
+  - `results/:kind/:id/confirm|pick|reject|undo`. The body names one voucher (`{ company_id, voucher_guid }`). For a PO billed on several invoices, `pick` takes them all: `{ vouchers: [{ company_id, voucher_guid }, …] }` (at most 10), replacing what was confirmed. The result's `invoices` lists every linked voucher, oldest first; `voucher_*` is the first. Several are only ever linked by a person; a PO whose ROMS Bill No already lists several waits in review (`bills_listed`).
   - `settings` (GET/PUT), `settings/reset`, `preview` (the draft rules' effect, nothing written)
   - `vendors`, `voucher-types`
   - `party-ledgers` (+ `accept-suggestions`)
@@ -111,10 +111,11 @@ RAMS writes Tally's number into the ROMS field it belongs in, in Tally's format 
   | `fill.kind` | ROMS holds | Written |
   |---|---|---|
   | `fill` | blank | yes |
-  | `replace` | a typed form of Tally's number (`607`, `0607`) | if `replace_typed` (default on) |
+  | `replace` | a typed form of Tally's number (`607`, `0607`), or all of a PO's numbers on one line (`matching/bills.js` `joinedForm`) | if `replace_typed` (default on) |
   | `same` | Tally's number already | only the date, when it differs (`bill_date_rule`) |
   | `differs` | anything else (only on a link a person settled) | never automatically; `POST /items/:kind/:id/overwrite` with `autofill.overwrite` |
 
+- **A PO on several invoices** sends every number in `value`, one per line, and the date of each on the same line of `date`, oldest first. ROMS stores them so in `bill_no` and `bill_date`, and keeps each single number on one PO (ROMS `services/billNo.js`). A ROMS without that rule refuses the value ("Bill no may contain only letters, digits, dashes and slashes"), so **deploy ROMS first**.
 - **The switches are data** (migration 013, `autofill_settings`, `services/autofillSettings.js`, audited `AUTOFILL_SETTINGS_UPDATE`):
   - `bill_mode` and `cn_mode`, each `off | preview | approve | auto`, **default off**
     - preview: a ROMS dry run, nothing written

@@ -16,6 +16,7 @@
 // a write that landed comes back "Already set", so a retry is always safe.
 const { loadSettings } = require('../services/autofillSettings');
 const { createRomsClient, romsSettings: readRomsSettings, RomsError } = require('../services/romsClient');
+const { linesOf, inLine } = require('./bills');
 
 const TARGETS = {
   po: { field: 'bill_no', target: 'bill', mode: 'bill_mode' },
@@ -64,8 +65,12 @@ function wanted(kind, fill, s) {
   if (!fill || !fill.value || !fill.date) return null;
   const currentDate = fill.current_date || null;
   // The Bill Date staff typed is kept when the rule says so. ROMS writes the
-  // date with the number, so it is sent back as it is.
-  const date = kind === 'po' && s.bill_date_rule === 'keep' && currentDate ? currentDate : fill.date;
+  // date with the number, so it is sent back as it is. With several bills a
+  // typed date is kept only while ROMS already lists those same bills: until
+  // then nothing says which bill it belongs to.
+  const dates = linesOf(fill.date).length;
+  const paired = linesOf(currentDate).length === dates && (dates === 1 || fill.kind === 'same');
+  const date = kind === 'po' && s.bill_date_rule === 'keep' && currentDate && paired ? currentDate : fill.date;
   let k;
   if (fill.kind === 'fill') k = 'fill';
   else if (fill.kind === 'replace') {
@@ -213,7 +218,7 @@ async function closeRun(client, runId, { status, counts, error = null, ms }) {
 function noteFor(item, byName) {
   const how = HOW[item.method] || 'RAMS matching';
   const who = byName ? `, approved by ${byName}` : '';
-  const what = item.kind === 'differs' ? ` — replaces "${item.expected}"` : '';
+  const what = item.kind === 'differs' ? ` — replaces "${inLine(item.expected)}"` : '';
   return `RAMS: Tally ${item.company || ''} matched by ${how}${who}${what}`.replace(/\s+/g, ' ').slice(0, 200);
 }
 
@@ -382,7 +387,7 @@ async function approve(client, { kind, ids = null, userId }) {
   const row = kind === 'po' ? "'PO ' || po_id" : "'RTV row ' || target_id || ' (PO ' || po_id || ')'";
   await client.execute({
     sql: `INSERT INTO audit_logs (user_id, action_type, description, entity_type, entity_ref)
-          SELECT ?, 'AUTOFILL_APPROVE', 'Approved writing ' || COALESCE(value, '') || ' as the ${field} of ' || ${row} || ' in ROMS',
+          SELECT ?, 'AUTOFILL_APPROVE', 'Approved writing ' || REPLACE(COALESCE(value, ''), char(10), ', ') || ' as the ${field} of ' || ${row} || ' in ROMS',
                  target_kind, target_id
             FROM autofill_items WHERE ${where}`,
     args: [userId, kind, ...(list || [])],

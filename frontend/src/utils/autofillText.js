@@ -1,6 +1,6 @@
 // Auto-fill in words: the modes, where each row is, and what it writes.
 // Used by the Auto-fill page, Match review and the Dashboard card.
-import { formatDay, formatDateTime } from './formatters';
+import { formatDays, formatDateTime, inLine } from './formatters';
 
 export const FIELDS = {
   po: { label: 'Bill No + Bill Date', short: 'Bill No', row: 'PO', mode: 'bill_mode' },
@@ -43,8 +43,8 @@ export function changeText(row) {
   const fromDate = row.expected_date ?? row.old_date ?? null;
   const toDate = row.date ?? row.new_date;
   const kind = row.write_kind;
-  const number = kind === 'date' ? `${to} (as now)` : `${from || 'blank'} → ${to}`;
-  const date = fromDate === toDate ? '' : ` · date ${fromDate ? formatDay(fromDate) : 'blank'} → ${formatDay(toDate)}`;
+  const number = kind === 'date' ? `${inLine(to)} (as now)` : `${inLine(from) || 'blank'} → ${inLine(to)}`;
+  const date = fromDate === toDate ? '' : ` · date ${fromDate ? formatDays(fromDate) : 'blank'} → ${formatDays(toDate)}`;
   return `${number}${date}`;
 }
 

@@ -4,10 +4,11 @@ const {
   DEFAULTS, loadSettings, loadRow, shape, toColumns, validate,
 } = require('../services/autofillSettings');
 const { romsSettings } = require('../services/romsClient');
-const { loadNarrationRule, narrationOf } = require('../services/narration');
+const { loadNarrationRule, narrationOf, narrationLookup } = require('../services/narration');
 const {
   planAutofill, sendAutofill, approve: approveItems, retry: retryItem, overwrite: overwriteItem, actionOf,
 } = require('../matching/autofill');
+const { inLine } = require('../matching/bills');
 
 // Matching -> Auto-fill: what RAMS writes into ROMS, what it wrote, what ROMS
 // refused, and the switches. Who may do what is the autofill.* permissions
@@ -114,7 +115,7 @@ const ITEM_SELECT = `
   SELECT i.target_kind, i.target_id, i.po_id, i.field, i.kind, i.expected, i.expected_date, i.value, i.date, i.state, i.reason,
          i.dry, i.tries, i.tried_at, i.approved_at, i.created_at, i.updated_at, u.name AS approved_by_name,
          c.code AS company, r.vendor, r.method, r.voucher_number, r.voucher_date, p.vendor_po_id, t.rtv_no,
-         tv.narration AS v_narration, tv.base_type AS v_base_type, tv.date AS v_date
+         tv.narration AS v_narration, tv.base_type AS v_base_type, tv.date AS v_date, json_extract(r.detail, '$.invoices') AS invoices
     FROM autofill_items i
     LEFT JOIN users u ON u.id = i.approved_by
     LEFT JOIN tally_companies c ON c.id = i.company_id
@@ -127,6 +128,9 @@ const ITEM_SELECT = `
 const shapeItem = (r, rule) => ({
   voucher_number: r.voucher_number || null,
   ...(r.v_base_type ? narrationOf(rule, { narration: r.v_narration, base_type: r.v_base_type, date: r.v_date }) : { narration: null, narration_missing: false }),
+  // Every invoice of a PO billed on several, oldest first; else empty. The
+  // value and date then hold a line for each.
+  invoices: r.invoices ? JSON.parse(r.invoices).map(({ company_id, company, guid, number, date }) => ({ company_id, company, guid, number, date })) : [],
   kind: r.target_kind,
   id: r.target_id,
   po_id: r.po_id,
@@ -176,8 +180,11 @@ async function items(req, res, next) {
       rowsOf(`SELECT COUNT(*) AS total FROM (${base})`, args),
     ]);
     const rule = await loadNarrationRule(db);
+    const shaped = rows.map((r) => shapeItem(r, rule));
+    const narrationFor = await narrationLookup(db, shaped.flatMap((r) => r.invoices.map((v) => [v.company_id, v.guid])), rule);
+    for (const r of shaped) r.invoices = r.invoices.map((v) => ({ ...v, ...narrationFor(v.company_id, v.guid) }));
     res.json({
-      rows: rows.map((r) => shapeItem(r, rule)), total: Number(total), page, page_size: pageSize,
+      rows: shaped, total: Number(total), page, page_size: pageSize,
     });
   } catch (err) { next(err); }
 }
@@ -308,7 +315,7 @@ async function retry(req, res, next) {
     await logAction({
       userId: req.user.id,
       actionType: 'AUTOFILL_RETRY',
-      description: `Asked to write ${item.value} into ${rowLabel(item)} again`,
+      description: `Asked to write ${inLine(item.value)} into ${rowLabel(item)} again`,
       entityType: item.target_kind,
       entityRef: item.target_id,
     });
@@ -327,11 +334,11 @@ async function overwrite(req, res, next) {
       userId: req.user.id,
       actionType: 'AUTOFILL_OVERWRITE',
       description: done
-        ? `Wrote Tally's ${item.value} over "${item.expected}" on ${rowLabel(item)} in ROMS`
-        : `Tried to write Tally's ${item.value} over "${item.expected}" on ${rowLabel(item)} — ROMS refused: ${out.reason || 'no reason given'}`,
+        ? `Wrote Tally's ${inLine(item.value)} over "${inLine(item.expected)}" on ${rowLabel(item)} in ROMS`
+        : `Tried to write Tally's ${inLine(item.value)} over "${inLine(item.expected)}" on ${rowLabel(item)} — ROMS refused: ${out.reason || 'no reason given'}`,
       entityType: item.target_kind,
       entityRef: item.target_id,
-      changes: done ? [{ field: item.field, old: item.expected, new: item.value }] : null,
+      changes: done ? [{ field: item.field, old: inLine(item.expected), new: inLine(item.value) }] : null,
     });
     res.json({ result: out.result, reason: out.reason, summary: await summaryData() });
   } catch (err) { sendError(res, next, err); }

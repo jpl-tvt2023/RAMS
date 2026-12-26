@@ -3,7 +3,7 @@
 // these lists, so a new code can't ship without its sentence.
 const REASONS = {
   po: [
-    'bill_differs', 'several_invoices', 'ambiguous', 'bill_only', 'rejected_all', 'confirmed_gone',
+    'bill_differs', 'several_invoices', 'bills_listed', 'ambiguous', 'bill_only', 'rejected_all', 'confirmed_gone',
     'bill_not_in_tally', 'bill_waiting', 'not_invoiced', 'vendor_transfer', 'vendor_skip',
     'check_party', 'check_sku', 'check_split', 'check_reused', 'check_qty', 'check_date',
   ],

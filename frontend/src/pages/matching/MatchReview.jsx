@@ -242,9 +242,19 @@ export default function MatchReview() {
                   </td>
                   <td className="px-4 py-3">{r.vendor || '—'}</td>
                   {r.kind === 'po' && <td className="px-4 py-3 break-all">{r.po.vendor_po_id || '—'}</td>}
-                  <td className="px-4 py-3">{(r.kind === 'po' ? r.po.bill_no : r.rtv?.cn_number) || <span className="text-gray-400">blank</span>}</td>
+                  <td className="px-4 py-3 whitespace-pre-line">{(r.kind === 'po' ? r.po.bill_no : r.rtv?.cn_number) || <span className="text-gray-400">blank</span>}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {r.voucher_number ? (
+                    {r.invoices?.length > 1 ? (
+                      <ul className="space-y-1.5" aria-label={`${r.invoices.length} invoices`}>
+                        {r.invoices.map((v) => (
+                          <li key={`${v.company_id}:${v.guid}`}>
+                            <span className="font-medium">{v.number}</span>
+                            <p className="text-xs text-gray-400">{v.company} · {formatDay(v.date)}</p>
+                            <Narration text={v.narration} missing={v.narration_missing} className="mt-0.5 whitespace-normal" />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : r.voucher_number ? (
                       <>
                         <span className="font-medium">{r.voucher_number}</span>
                         <p className="text-xs text-gray-400">{r.company} · {formatDay(r.voucher_date)}</p>
@@ -310,7 +320,7 @@ function FillCell({ row, mode }) {
   const status = mode === undefined ? null : autofillStatus(row, mode);
   return (
     <>
-      <p className="whitespace-nowrap">{fillText(row.fill)}</p>
+      {row.fill && <p className={row.invoices?.length > 1 ? 'min-w-[14rem]' : 'whitespace-nowrap'}>{fillText(row.fill)}</p>}
       {status && <p className={`text-xs mt-0.5 ${status.tone}`}>{status.text}</p>}
     </>
   );

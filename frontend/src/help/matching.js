@@ -28,6 +28,16 @@ export const matchReview = {
       ],
     },
     {
+      title: 'Link a PO billed on more than one invoice',
+      steps: [
+        'Click the PO, and tick each invoice it was billed on. If one isn’t listed, search Tally by its number and tick it there.',
+        'Click "Use these 2 invoices". RAMS shows the total and the quantity on them together, next to the quantity on the PO.',
+        'If the invoices have more than the PO, check first: one may have been credited in full and billed again. Then use only the one that stands.',
+        'To drop one later, open the PO and untick it, or click Reject beside it. The others stay linked.',
+        'In ROMS, auto-fill puts each Bill No on its own line, with that invoice’s date beside it. It follows the Bill No mode on Matching → Auto-fill, like any other PO.',
+      ],
+    },
+    {
       title: 'Find a PO',
       steps: [
         'Type in the search box: the PO, the marketplace PO number, the Bill No, the invoice number, the RTV No or the CN No.',
@@ -50,6 +60,8 @@ export const matchReview = {
     { q: 'Will RAMS change anything in ROMS?', a: 'Only through auto-fill, and only the Bill No + Bill Date of a linked PO and the CN No + CN Date of a linked RTV row. Each field is Off until an Admin switches it on, on Matching → Auto-fill.' },
     { q: 'Why is a PO "Waiting for Tally" when it was dispatched?', a: 'The accountant hasn’t entered its invoice in Tally yet, or the invoice’s Buyer’s Order No is missing or different. Once the invoice is in Tally, the next match links it.' },
     { q: 'What does "Bill No differs" mean?', a: 'The Buyer’s Order No points at one invoice, but the Bill No typed in ROMS is a different number. Usually a typing mistake in ROMS, or an invoice that was cancelled and re-issued. Pick the right invoice.' },
+    { q: 'Why "Several invoices" on a PO?', a: 'More than one Tally invoice carries its PO number, and the Bill No doesn’t say which one. If the PO was billed on all of them, tick them and use them together. If one replaced another, use only the one that stands. RAMS never links several by itself.' },
+    { q: 'Why "Several Bill Nos in ROMS" on a PO?', a: 'Someone entered two or more Bill Nos on the PO in ROMS, one per line. RAMS found their invoices, but only a person links several: tick them and click "Use these 2 invoices".' },
     { q: 'What is the invoice’s serial?', a: 'The digits in its number: 607 for 607/RM/26-27. Staff often type just that into ROMS; RAMS understands it, and auto-fill writes the whole number.' },
     { q: 'Why "Several credit notes" on an RTV row?', a: 'More than one Tally credit note settles that invoice, so RAMS can’t tell which belongs to this return. Pick the right one.' },
   ],

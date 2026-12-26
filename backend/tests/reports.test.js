@@ -129,6 +129,23 @@ describe('Bills Receivable', () => {
     expect(res.body.totals).toMatchObject({ invoices: 3, total_paise: 1700000, credit_notes_paise: 100000, outstanding_paise: 990000 });
   });
 
+  test('a PO linked to two invoices shows on both, and no figure moves', async () => {
+    const before = (await get(viewer.token, `/bills-receivable?${q}&page_size=100`)).body;
+    const guidOf = (number) => before.rows.find((r) => r.number === number).guid;
+    const vouchers = ['901/RP/26-27', '902/RP/26-27'].map((number) => ({ company_id: company.id, voucher_guid: guidOf(number) }));
+    const act = (action, body = {}) => bearer(request(app).post(`/api/matching/results/po/RP1/${action}`), accountant.token).send(body);
+    expect((await act('pick', { vouchers })).status).toBe(200);
+    try {
+      const after = (await get(viewer.token, `/bills-receivable?${q}&page_size=100`)).body;
+      for (const number of ['901/RP/26-27', '902/RP/26-27']) {
+        expect(after.rows.find((r) => r.number === number)).toMatchObject({ vendor: 'Blinkit', pos: ['RP1'], vendor_pos: ['RPPO-1'] });
+      }
+      expect(after.totals).toEqual(before.totals);
+    } finally {
+      expect((await act('undo')).status).toBe(200);
+    }
+  });
+
   test('a tab per marketplace, counted before the marketplace filter', async () => {
     const res = await get(viewer.token, `/bills-receivable?${q}&vendor=Blinkit&status=no_po`);
     expect(res.body.tabs).toContainEqual({ vendor: 'Blinkit', count: 2 });

@@ -2,10 +2,11 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MatchReview from '../MatchReview';
-import { renderWithProviders, ACCOUNTANT, VIEWER } from '../../../test/renderWithProviders';
+import { renderWithProviders, ACCOUNTANT, ADMIN, VIEWER } from '../../../test/renderWithProviders';
 import toast from 'react-hot-toast';
 import * as api from '../../../api/matching.api';
 import * as audit from '../../../api/audit.api';
+import * as autofill from '../../../api/autofill.api';
 
 vi.mock('../../../api/matching.api', () => ({
   getMatchingSummary: vi.fn(), listResults: vi.fn(), getResult: vi.fn(), decide: vi.fn(), searchVouchers: vi.fn(), runMatching: vi.fn(),
@@ -99,6 +100,132 @@ describe('Match review', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Use this invoice' }));
     expect(api.decide).toHaveBeenCalledWith('po', 'S292', 'pick', { company_id: 1, voucher_guid: 'g-1819' });
     await waitFor(() => expect(api.getMatchingSummary).toHaveBeenCalledTimes(2));
+  });
+
+  describe('a PO billed on two invoices', () => {
+    const A = { company_id: 1, company: 'MH', guid: 'g-1497', number: '1497/RM/26-27', date: '2026-10-12', party: 'CLOUDSTORE', total_paise: 12866710, qty: 60, via: ['order_no'] };
+    const B = { company_id: 1, company: 'MH', guid: 'g-1576', number: '1576/RM/26-27', date: '2026-10-19', party: 'CLOUDSTORE', total_paise: 19510163, qty: 90, via: ['order_no'] };
+    const S417 = {
+      ...DETAIL, id: 'S417', po_id: 'S417', reason: 'several_invoices', params: { count: 2, typed: '1497/RM/26-27A-1576/RM/26-27B' }, invoices: [], candidates: [A, B],
+      po: { vendor_po_id: 'CPDPO310060', bill_no: '1497/RM/26-27A-1576/RM/26-27B', bill_date: '2026-10-12', po_date: '2026-09-25' },
+      lines: [{ line_no: 1, item_code: '10192283', sku_code: 'WB003', qty: 150 }],
+    };
+    const BOTH = {
+      ...S417, outcome: 'linked', reason: null, method: 'person', company_id: 1, company: 'MH', voucher_guid: A.guid, voucher_number: A.number, voucher_date: A.date,
+      invoices: [A, B], person: { by: 'Asha' },
+      fill: { field: 'bill_no', current: '1497/RM/26-27A-1576/RM/26-27B', current_date: '2026-10-12', value: '1497/RM/26-27\n1576/RM/26-27', date: '2026-10-12\n2026-10-19', kind: 'replace' },
+      autofill: { state: 'checked', write_kind: 'replace' }, checks: [{ code: 'split', ok: true, level: 'note', params: {} }, { code: 'qty', ok: true, level: 'note', params: {} }], decisions: [{ company_id: 1, voucher_guid: A.guid }, { company_id: 1, voucher_guid: B.guid }],
+    };
+    const openPanel = async (detail, auth = { user: ACCOUNTANT }) => {
+      api.listResults.mockResolvedValue({ rows: [detail], total: 1, page: 1, page_size: 25 });
+      api.getResult.mockResolvedValue(detail);
+      renderWithProviders(<MatchReview />, auth);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'S417' }));
+      const panel = await screen.findByRole('dialog', { name: 'PO S417' });
+      await within(panel).findByText(/Tally invoices RAMS considered/);
+      return { user, panel };
+    };
+
+    test('ticking both uses them together, after showing the total and the quantity against the PO', async () => {
+      api.decide.mockResolvedValue(BOTH);
+      const { user, panel } = await openPanel(S417);
+      await user.click(within(panel).getByRole('checkbox', { name: 'Tick 1576/RM/26-27' }));
+      // One tick alone is what "Use this invoice" is for.
+      expect(within(panel).queryByRole('region', { name: 'Ticked invoices' })).not.toBeInTheDocument();
+      await user.click(within(panel).getByRole('checkbox', { name: 'Tick 1497/RM/26-27' }));
+      const bar = within(panel).getByRole('region', { name: 'Ticked invoices' });
+      expect(bar).toHaveTextContent('2 ticked: 1497/RM/26-27, 1576/RM/26-27');
+
+      await user.click(within(bar).getByRole('button', { name: 'Use these 2 invoices' }));
+      const confirm = screen.getByRole('dialog', { name: 'Use these 2 invoices' });
+      expect(confirm).toHaveTextContent('Total₹3,23,768.73');
+      expect(confirm).toHaveTextContent('Quantity: 150 on these invoices together, 150 on the PO.');
+      expect(confirm).not.toHaveTextContent('That is more than the PO');
+      expect(confirm).toHaveTextContent('In ROMS, auto-fill puts each Bill No on its own line, with its own date.');
+      await user.click(within(confirm).getByRole('button', { name: 'Use these 2 invoices' }));
+      expect(api.decide).toHaveBeenCalledWith('po', 'S417', 'pick', {
+        vouchers: [{ company_id: 1, voucher_guid: 'g-1497' }, { company_id: 1, voucher_guid: 'g-1576' }],
+      });
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Linked to 1497/RM/26-27 and 1576/RM/26-27'));
+    });
+
+    test('more than the PO warns that one may have replaced the other, and still allows it', async () => {
+      const { user, panel } = await openPanel({ ...S417, lines: [{ line_no: 1, qty: 90 }] });
+      for (const n of ['1497', '1576']) await user.click(within(panel).getByRole('checkbox', { name: `Tick ${n}/RM/26-27` }));
+      await user.click(within(panel).getByRole('button', { name: 'Use these 2 invoices' }));
+      const confirm = screen.getByRole('dialog', { name: 'Use these 2 invoices' });
+      expect(confirm).toHaveTextContent('That is more than the PO. If one invoice replaced another');
+      expect(within(confirm).getByRole('button', { name: 'Use these 2 invoices' })).toBeEnabled();
+    });
+
+    test('one found by search can be ticked with a candidate', async () => {
+      api.searchVouchers.mockResolvedValue([{ ...B, guid: 'g-1600', number: '1600/RM/26-27', date: '2026-10-25', via: undefined }]);
+      const { user, panel } = await openPanel(S417);
+      await user.click(within(panel).getByRole('checkbox', { name: 'Tick 1497/RM/26-27' }));
+      await user.type(within(panel).getByPlaceholderText(/Find another invoice/), '1600');
+      await user.click(within(panel).getByRole('button', { name: 'Search' }));
+      await user.click(await within(panel).findByRole('checkbox', { name: 'Tick 1600/RM/26-27, found by search' }));
+      expect(within(panel).getByRole('region', { name: 'Ticked invoices' })).toHaveTextContent('2 ticked: 1497/RM/26-27, 1600/RM/26-27');
+      await user.click(within(panel).getByRole('button', { name: 'Clear' }));
+      expect(within(panel).queryByRole('region', { name: 'Ticked invoices' })).not.toBeInTheDocument();
+    });
+
+    test('once linked, the list and the panel show both; one can be rejected or used alone', async () => {
+      const { user, panel } = await openPanel(BOTH);
+      const cell = screen.getByRole('list', { name: '2 invoices', hidden: true });
+      expect(cell).toHaveTextContent('1497/RM/26-27');
+      expect(cell).toHaveTextContent('1576/RM/26-27');
+      const fill = 'Bill No: 1497/RM/26-27A-1576/RM/26-27B → 1497/RM/26-27, 1576/RM/26-27 (one per line)';
+      expect(screen.getAllByText(fill)).toHaveLength(2); // the list and the panel
+
+      expect(within(panel).getByText('Tally invoices (2)')).toBeInTheDocument();
+      expect(within(panel).getByText('Total ₹3,23,768.73')).toBeInTheDocument();
+      expect(within(panel).getAllByText('Linked now')).toHaveLength(2);
+      // "One invoice" would contradict the two above.
+      expect(within(panel).getByText('Other invoices:')).toBeInTheDocument();
+      expect(within(panel).getByText(/The invoices' quantity together is within the PO's/)).toBeInTheDocument();
+      // No Reject that doesn't say which.
+      expect(within(panel).queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+
+      await user.click(within(panel).getByRole('button', { name: 'Reject 1576/RM/26-27' }));
+      const reject = screen.getByRole('dialog', { name: 'Reject this invoice' });
+      expect(reject).toHaveTextContent('1497/RM/26-27 stays linked');
+      await user.click(within(reject).getByRole('button', { name: 'Cancel' }));
+
+      await user.click(within(panel).getByRole('checkbox', { name: 'Tick 1576/RM/26-27' }));
+      await user.click(within(panel).getByRole('button', { name: 'Use only this invoice' }));
+      const only = screen.getByRole('dialog', { name: 'Use this invoice' });
+      expect(only).toHaveTextContent('to invoice 1497/RM/26-27 (MH, 12 Oct 2026), in place of 1576/RM/26-27?');
+      api.decide.mockResolvedValue({ ...BOTH, invoices: [A] });
+      await user.click(within(only).getByRole('button', { name: 'Use this invoice' }));
+      expect(api.decide).toHaveBeenCalledWith('po', 'S417', 'pick', { company_id: 1, voucher_guid: 'g-1497' });
+    });
+
+    test('once written, ROMS shows a line for each bill with its date', async () => {
+      const { fill } = BOTH;
+      const { panel } = await openPanel({ ...BOTH, po: { ...BOTH.po, bill_no: fill.value, bill_date: fill.date }, fill: { ...fill, current: fill.value, current_date: fill.date, kind: 'same' }, autofill: null });
+      expect(within(panel).getByText('1497/RM/26-27 · 12 Oct 2026')).toBeInTheDocument();
+      expect(within(panel).getByText('1576/RM/26-27 · 19 Oct 2026')).toBeInTheDocument();
+      expect(within(panel).getByText('Bill No already 1497/RM/26-27, 1576/RM/26-27 (one per line)')).toBeInTheDocument();
+    });
+
+    test('a different value in ROMS is written over with both numbers, by whoever may', async () => {
+      autofill.overwriteAutofill.mockResolvedValue({ result: 'written' });
+      const { user, panel } = await openPanel({ ...BOTH, fill: { ...BOTH.fill, current: '1499', kind: 'differs' }, autofill: { state: 'differs' } }, { user: ADMIN });
+      await user.click(within(panel).getByRole('button', { name: 'Write Tally’s numbers into ROMS' }));
+      const confirm = screen.getByRole('dialog', { name: 'Write Tally’s number' });
+      expect(confirm).toHaveTextContent('ROMS has "1499", which isn\'t a way of writing 1497/RM/26-27, 1576/RM/26-27. Write 1497/RM/26-27, 1576/RM/26-27 into ROMS over it, one per line?');
+      await user.click(within(confirm).getByRole('button', { name: 'Write it' }));
+      expect(autofill.overwriteAutofill).toHaveBeenCalledWith('po', 'S417');
+    });
+
+    test('a Viewer sees both, with nothing to tick or reject', async () => {
+      const { panel } = await openPanel(BOTH, { user: VIEWER });
+      expect(within(panel).getByText('Tally invoices (2)')).toBeInTheDocument();
+      expect(within(panel).queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(within(panel).queryByRole('button', { name: /Reject|Use/ })).not.toBeInTheDocument();
+    });
   });
 
   test('each row says who last changed it, and when; that opens its history, not the row', async () => {

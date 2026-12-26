@@ -25,6 +25,12 @@ export function formatDay(isoDay) {
     .toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+// ROMS keeps the Bill Nos of a PO billed on several invoices one per line, and
+// their dates the same way. In a sentence they are separated by commas.
+export const linesOf = (value) => String(value ?? '').split('\n').filter(Boolean);
+export const inLine = (value) => linesOf(value).join(', ');
+export const formatDays = (value) => linesOf(value).map(formatDay).join(', ') || '—';
+
 export function formatDateTime(dateStr) {
   const d = parseAsUtc(dateStr);
   if (!d) return '—';

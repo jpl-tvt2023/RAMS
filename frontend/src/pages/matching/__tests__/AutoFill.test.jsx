@@ -131,6 +131,32 @@ describe('Auto-fill', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Written into ROMS: 1219/RM/26-27'));
   });
 
+  test('a PO billed on two invoices shows both, each with its narration, and is written over with both', async () => {
+    const value = '1497/RM/26-27\n1576/RM/26-27';
+    api.listAutofillItems.mockResolvedValue({
+      rows: [item({
+        id: 'S417', po_id: 'S417', write_kind: 'differs', state: 'differs', expected: '1499', expected_date: '2026-10-12', value, date: '2026-10-12\n2026-10-19', voucher_number: '1497/RM/26-27',
+        invoices: [
+          { company_id: 1, company: 'MH', guid: 'a', number: '1497/RM/26-27', narration: 'First part' }, { company_id: 1, company: 'MH', guid: 'b', number: '1576/RM/26-27', narration: 'Second part' },
+        ],
+      })],
+      total: 1,
+    });
+    api.overwriteAutofill.mockResolvedValue({ result: 'written', summary: SUMMARY });
+    const user = userEvent.setup();
+    renderWithProviders(<AutoFill />, { user: ADMIN });
+    await user.click(await screen.findByRole('tab', { name: 'Needs a person' }));
+    const both = await screen.findByRole('list', { name: '2 invoices' });
+    expect(within(both).getByText('First part')).toBeInTheDocument();
+    expect(within(both).getByText('Second part')).toBeInTheDocument();
+    expect(screen.getByText('1499 → 1497/RM/26-27, 1576/RM/26-27 · date 12 Oct 2026 → 12 Oct 2026, 19 Oct 2026')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Write Tally’s number/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Write Tally’s number' });
+    expect(dialog).toHaveTextContent('Write 1497/RM/26-27, 1576/RM/26-27 into ROMS over "1499"?');
+    await user.click(within(dialog).getByRole('button', { name: 'Write it' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Written into ROMS: 1497/RM/26-27, 1576/RM/26-27'));
+  });
+
   test('who switched the settings last, and who approved each row', async () => {
     api.listAutofillItems.mockResolvedValue({
       rows: [item(), item({

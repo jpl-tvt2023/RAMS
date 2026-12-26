@@ -367,7 +367,7 @@ async function exceptions(req, res, next) {
       },
       {
         code: 'ambiguous',
-        rows: rs.filter((r) => ['ambiguous', 'several_invoices', 'cn_ambiguous', 'several_cns'].includes(r.reason)).map(po),
+        rows: rs.filter((r) => ['ambiguous', 'several_invoices', 'bills_listed', 'cn_ambiguous', 'several_cns'].includes(r.reason)).map(po),
       },
       {
         code: 'rtv_no_cn',

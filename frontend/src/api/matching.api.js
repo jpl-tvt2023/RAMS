@@ -25,7 +25,9 @@ export async function getResult(kind, id) {
 }
 
 // action: confirm | pick | reject | undo; body { company_id, voucher_guid }
-// (confirm and reject default to the voucher linked now). Returns the result.
+// (confirm and reject default to the voucher linked now). A pick for a PO billed
+// on several invoices names them all: { vouchers: [{ company_id, voucher_guid }] }.
+// Returns the result; its `invoices` are every voucher linked, oldest first.
 export async function decide(kind, id, action, body = {}) {
   const { data } = await api.post(`/matching/results/${kind}/${encodeURIComponent(id)}/${action}`, body);
   return data;

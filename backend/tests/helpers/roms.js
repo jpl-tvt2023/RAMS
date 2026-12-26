@@ -6,12 +6,15 @@ const http = require('http');
 //   POST /autofill         ROMS's rules for the two fields RAMS writes, on the
 //                          same `data`: compare-and-set on `expected`, "Already
 //                          set", a Bill No used on another PO, a deleted PO, a
-//                          DN - Disposed RTV row, and dry_run. A test can make
+//                          DN - Disposed RTV row, and dry_run. A PO's several
+//                          bills come one per line, each with its date (ROMS
+//                          services/billNo.js). A test can make
 //                          ROMS refuse a PO with state.refuse[po_id] = reason.
 // `calls` lists the paths asked for, `autofills` each auto-fill body.
 const ROMS_TOKEN = 'roms-test-token';
 
 const blank = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+const lines = (v) => String(v ?? '').split('\n').filter(Boolean);
 const changed = (field, now, expected) => `${field} is now ${now == null ? 'blank' : `"${now}"`}, not ${expected == null ? 'blank' : `"${expected}"`} as RAMS read it — left for a person`;
 
 function autofillOne(data, item, dryRun, refuse) {
@@ -25,8 +28,12 @@ function autofillOne(data, item, dryRun, refuse) {
     if (p.status === 'Deleted') return { result: 'rejected', reason: 'PO is deleted' };
     if (p.bill_no === value && p.bill_date === item.date) return { result: 'skipped', reason: 'Already set' };
     if (blank(p.bill_no) !== expected) return { result: 'rejected', reason: changed('Bill no', blank(p.bill_no), expected) };
-    const dup = data.pos.find((x) => x.po_id !== p.po_id && x.bill_no === value);
-    if (dup) return { result: 'rejected', reason: `Bill no "${value}" is already used on PO ${dup.po_id}` };
+    if (!lines(value).every((b) => /^[A-Za-z0-9/-]+$/.test(b))) return { result: 'rejected', reason: 'Bill no may contain only letters, digits, dashes and slashes' };
+    if (lines(value).length !== lines(item.date).length || !lines(item.date).every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) return { result: 'rejected', reason: 'Each bill no needs its own bill date' };
+    for (const bill of lines(value)) {
+      const dup = data.pos.find((x) => x.po_id !== p.po_id && lines(x.bill_no).includes(bill));
+      if (dup) return { result: 'rejected', reason: `Bill no "${bill}" is already used on PO ${dup.po_id}` };
+    }
     const change = { old: blank(p.bill_no), new: value };
     if (dryRun) return { result: 'would_apply', ...change };
     Object.assign(p, { bill_no: value, bill_date: item.date, updated_at: '2026-10-06 10:00:00' });

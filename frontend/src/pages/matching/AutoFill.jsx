@@ -25,7 +25,7 @@ import { PERM } from '../../utils/roles';
 import {
   FIELDS, MODES, itemStatus, changeText, AUTOFILL_LEGEND,
 } from '../../utils/autofillText';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime, inLine } from '../../utils/formatters';
 import { STICKY_HEAD, HEAD_CELL } from '../../components/ui/tableBox';
 import TableScroll from '../../components/ui/TableScroll';
 
@@ -346,9 +346,23 @@ export default function AutoFill() {
                   <td className="px-4 py-3 font-medium whitespace-nowrap">{rowLabel(r)}{r.kind === 'rtv' && <p className="text-xs text-gray-400">PO {r.po_id}</p>}</td>
                   <td className="px-4 py-3">{r.vendor || '—'}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    {r.voucher_number || r.value}
-                    <p className="text-xs text-gray-400">{r.company || ''}</p>
-                    <Narration text={r.narration} missing={r.narration_missing} className="mt-0.5 whitespace-normal" />
+                    {r.invoices?.length > 1 ? (
+                      <ul className="space-y-1.5" aria-label={`${r.invoices.length} invoices`}>
+                        {r.invoices.map((v) => (
+                          <li key={`${v.company_id}:${v.guid}`}>
+                            {v.number}
+                            <p className="text-xs text-gray-400">{v.company}</p>
+                            <Narration text={v.narration} missing={v.narration_missing} className="mt-0.5 whitespace-normal" />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <>
+                        {r.voucher_number || r.value}
+                        <p className="text-xs text-gray-400">{r.company || ''}</p>
+                        <Narration text={r.narration} missing={r.narration_missing} className="mt-0.5 whitespace-normal" />
+                      </>
+                    )}
                   </td>
                   <td className="px-4 py-3">{changeText(r)}</td>
                   <td className="px-4 py-3 min-w-[12rem]">
@@ -374,9 +388,9 @@ export default function AutoFill() {
                     {tab === 'differs' && canOverwrite && (
                       <Button size="sm" variant="outline" onClick={() => setConfirm({
                         title: 'Write Tally’s number',
-                        message: `ROMS has "${r.expected}" on ${field.row} ${rowLabel(r)}, which isn't a way of writing Tally's ${r.value}. A person linked it to ${r.value}. Write ${r.value} into ROMS over "${r.expected}"? ROMS's history will show it, with your name.`,
+                        message: `ROMS has "${inLine(r.expected)}" on ${field.row} ${rowLabel(r)}, which isn't a way of writing Tally's ${inLine(r.value)}. A person linked it to ${inLine(r.value)}. Write ${inLine(r.value)} into ROMS over "${inLine(r.expected)}"? ROMS's history will show it, with your name.`,
                         label: 'Write it',
-                        run: () => act(() => overwriteAutofill(r.kind, r.id), `Written into ROMS: ${r.value}`),
+                        run: () => act(() => overwriteAutofill(r.kind, r.id), `Written into ROMS: ${inLine(r.value)}`),
                       })}>
                         <PenLine size={14} /> Write Tally’s number
                       </Button>

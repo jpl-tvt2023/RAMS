@@ -11,12 +11,17 @@ import { getResult, decide, searchVouchers } from '../../api/matching.api';
 import { overwriteAutofill } from '../../api/autofill.api';
 import { autofillStatus } from '../../utils/autofillText';
 import {
-  OUTCOMES, reasonText, howText, METHOD_TEXT, CHECK_TEXT, fillText,
+  OUTCOMES, reasonText, howText, METHOD_TEXT, CHECK_TEXT, CHECK_TEXT_SEVERAL, fillText,
 } from '../../utils/matchReasons';
-import { formatDay, formatDateTime } from '../../utils/formatters';
+import {
+  formatDay, formatDays, formatDateTime, formatRupees, inLine, linesOf,
+} from '../../utils/formatters';
 import { TABLE_BOX, IN_POPUP, STICKY_HEAD, HEAD_CELL } from '../ui/tableBox';
 
-const rupees = (paise) => (paise == null ? '—' : `₹${(Number(paise) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const keyOf = (v) => `${v.company_id}:${v.guid}`;
+const numbersOf = (vs) => vs.map((v) => v.number).join(', ').replace(/, ([^,]*)$/, ' and $1');
+const pieces = (n) => Number(n.toFixed(2)).toLocaleString('en-IN');
+const TICK = 'w-4 h-4 accent-brand cursor-pointer';
 
 export function OutcomeBadge({ outcome }) {
   const o = OUTCOMES[outcome] || { label: outcome, color: 'gray' };
@@ -27,7 +32,8 @@ export function OutcomeBadge({ outcome }) {
 // the decisions a person can take (with "matching.review"). With "See
 // auto-fill", where auto-fill is with the row (fillMode is its field's mode);
 // with "Replace a different value", writing Tally's number over one staff
-// typed.
+// typed. A PO billed on several invoices is linked to all of them by ticking
+// each one.
 export default function MatchDetail({
   target, onClose, onChanged, canReview, fillMode, canOverwrite = false,
 }) {
@@ -36,6 +42,7 @@ export default function MatchDetail({
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState(null);
+  const [ticks, setTicks] = useState(null); // the ticked vouchers; null = what is linked now
 
   // The parent mounts one of these per row (key = kind:id), so nothing here
   // needs resetting when the row changes.
@@ -62,9 +69,11 @@ export default function MatchDetail({
         if (out.result === 'written' || out.result === 'already') toast.success(confirm.done);
         else toast.error(`ROMS refused: ${out.reason || 'no reason given'}`);
       } else {
-        const body = confirm.voucher ? { company_id: confirm.voucher.company_id, voucher_guid: confirm.voucher.guid } : {};
+        const named = (v) => ({ company_id: v.company_id, voucher_guid: v.guid });
+        const body = confirm.vouchers ? { vouchers: confirm.vouchers.map(named) } : confirm.voucher ? named(confirm.voucher) : {};
         const fresh = await decide(target.kind, target.id, confirm.action, body);
         setDetail((d) => ({ ...d, ...fresh }));
+        setTicks(null);
         toast.success(confirm.done);
       }
       setConfirm(null);
@@ -80,14 +89,56 @@ export default function MatchDetail({
     try { setFound(await searchVouchers(target.kind, query)); } catch { toast.error('Search failed'); }
   };
 
-  const pickDialog = (v) => ({
-    action: 'pick', voucher: v, title: `Use this ${noun}`,
-    message: `Link ${title} to ${noun} ${v.number} (${v.company}, ${formatDay(v.date)})? RAMS keeps this link, whatever the rules say later.`,
-    label: `Use this ${noun}`, variant: 'primary', done: `Linked to ${v.number}`,
+  // Every voucher linked now (oldest first), and the ones ticked to be used
+  // together. A linked one found by search isn't a candidate, so it is added.
+  const linked = detail?.invoices || [];
+  const isLinked = (v) => linked.some((x) => keyOf(x) === keyOf(v));
+  const candidates = detail?.candidates || [];
+  const rows = [...candidates, ...linked.filter((v) => !candidates.some((c) => keyOf(c) === keyOf(v))).map((v) => ({ ...v, via: ['person'] }))];
+  const canTick = isPo && canReview;
+  const ticked = [...(ticks ?? linked)].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.number).localeCompare(String(b.number), 'en', { numeric: true }));
+  const isTicked = (v) => ticked.some((x) => keyOf(x) === keyOf(v));
+  const toggle = (v) => setTicks(isTicked(v) ? ticked.filter((x) => keyOf(x) !== keyOf(v)) : [...ticked, v]);
+  // One tick alone is what "Use this invoice" does, except to go back to one.
+  const ticksChanged = ticked.length !== linked.length || !ticked.every(isLinked);
+  const canUseTicked = canTick && ticksChanged && (ticked.length > 1 || (ticked.length === 1 && linked.length > 1));
+
+  const pickDialog = (v) => {
+    const replaced = linked.filter((x) => keyOf(x) !== keyOf(v));
+    return {
+      action: 'pick', voucher: v, title: `Use this ${noun}`,
+      message: `Link ${title} to ${noun} ${v.number} (${v.company}, ${formatDay(v.date)})${replaced.length ? `, in place of ${numbersOf(replaced)}` : ''}? RAMS keeps this link, whatever the rules say later.`,
+      label: `Use this ${noun}`, variant: 'primary', done: `Linked to ${v.number}`,
+    };
+  };
+  const pickSeveralDialog = (vs) => ({ // vs: oldest first
+    action: 'pick', vouchers: vs, title: `Use these ${vs.length} invoices`,
+    message: `Link ${title} to these ${vs.length} invoices? RAMS keeps them, whatever the rules say later.`,
+    label: `Use these ${vs.length} invoices`, variant: 'primary', done: `Linked to ${numbersOf(vs)}`,
   });
   const decisions = detail?.decisions || [];
   const fillStatus = detail && fillMode !== undefined && detail.outcome === 'linked' ? autofillStatus(detail, fillMode) : null;
-  const current = detail?.voucher_guid ? (detail.candidates || []).find((c) => c.guid === detail.voucher_guid && c.company_id === detail.company_id) : null;
+  // What auto-fill does with the link, and writing over a different value.
+  const fillLine = detail?.fill && (
+    <>
+      <p className="text-gray-500 mt-1">
+        Auto-fill: <span className="font-medium text-gray-800">{fillText(detail.fill)}</span>
+        {fillStatus && <span className={`ml-2 ${fillStatus.tone}`}>{fillStatus.text}</span>}
+      </p>
+      {detail.autofill?.state === 'differs' && canOverwrite && (
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => setConfirm({
+          action: 'overwrite',
+          title: 'Write Tally’s number',
+          message: `ROMS has "${inLine(detail.fill.current)}", which isn't a way of writing ${inLine(detail.fill.value)}. Write ${inLine(detail.fill.value)} into ROMS over it${linked.length > 1 ? ', one per line' : ''}? ROMS's history will show it, with your name.`,
+          label: 'Write it',
+          variant: 'primary',
+          done: `Written into ROMS: ${inLine(detail.fill.value)}`,
+        })}>
+          {linked.length > 1 ? 'Write Tally’s numbers into ROMS' : 'Write Tally’s number into ROMS'}
+        </Button>
+      )}
+    </>
+  );
 
   return (
     <Modal isOpen={!!target} onClose={onClose} title={title} size="xl">
@@ -114,33 +165,41 @@ export default function MatchDetail({
             <div><dt className="text-xs text-gray-500">Vendor PO No</dt><dd className="font-medium break-all">{detail.po.vendor_po_id || '—'}</dd></div>
             <div><dt className="text-xs text-gray-500">PO date</dt><dd className="font-medium">{formatDay(detail.po.po_date)}</dd></div>
             {isPo
-              ? <div><dt className="text-xs text-gray-500">Bill No in ROMS</dt><dd className="font-medium">{detail.po.bill_no || 'blank'}{detail.po.bill_date ? ` · ${formatDay(detail.po.bill_date)}` : ''}</dd></div>
+              ? <div><dt className="text-xs text-gray-500">Bill No in ROMS</dt><dd className="font-medium"><BillNos no={detail.po.bill_no} date={detail.po.bill_date} /></dd></div>
               : <div><dt className="text-xs text-gray-500">CN No in ROMS</dt><dd className="font-medium">{detail.rtv?.cn_number || 'blank'}</dd></div>}
           </dl>
 
-          {detail.voucher_number && (
+          {linked.length > 1 && (
+            <div>
+              <h3 className="font-semibold text-gray-900">Tally invoices ({linked.length})</h3>
+              <ul className="mt-1 divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                {linked.map((v) => (
+                  <li key={keyOf(v)} className="px-3 py-2 flex items-start justify-between gap-2">
+                    <div className="text-gray-700">
+                      {v.company} · <span className="font-medium">{v.number}</span> · {formatDay(v.date)} · {formatRupees(v.total_paise)}
+                      <div className="mt-0.5"><Narration text={v.narration} missing={v.narration_missing} /></div>
+                    </div>
+                    {canReview && (
+                      <Button size="sm" variant="ghost" aria-label={`Reject ${v.number}`} onClick={() => setConfirm({
+                        action: 'reject', voucher: v, title: 'Reject this invoice',
+                        message: `${v.number} is not an invoice for ${title}? RAMS will never suggest it for this row again. ${numbersOf(linked.filter((x) => keyOf(x) !== keyOf(v)))} ${linked.length > 2 ? 'stay' : 'stays'} linked.`,
+                        label: 'Reject', variant: 'danger', done: `Rejected ${v.number}`,
+                      })}>Reject</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-gray-700 mt-1">Total {formatRupees(linked.reduce((n, v) => n + Number(v.total_paise || 0), 0))}</p>
+              {fillLine}
+            </div>
+          )}
+
+          {linked.length < 2 && detail.voucher_number && (
             <div>
               <h3 className="font-semibold text-gray-900">Tally {noun}</h3>
               <p className="text-gray-700 mt-1">{detail.company} · <span className="font-medium">{detail.voucher_number}</span> · {formatDay(detail.voucher_date)}</p>
               <div className="mt-1"><Narration text={detail.narration} missing={detail.narration_missing} /></div>
-              {detail.fill && (
-                <p className="text-gray-500 mt-1">
-                  Auto-fill: <span className="font-medium text-gray-800">{fillText(detail.fill)}</span>
-                  {fillStatus && <span className={`ml-2 ${fillStatus.tone}`}>{fillStatus.text}</span>}
-                </p>
-              )}
-              {detail.autofill?.state === 'differs' && canOverwrite && (
-                <Button size="sm" variant="outline" className="mt-2" onClick={() => setConfirm({
-                  action: 'overwrite',
-                  title: 'Write Tally’s number',
-                  message: `ROMS has "${detail.fill.current}", which isn't a way of writing ${detail.fill.value}. Write ${detail.fill.value} into ROMS over it? ROMS's history will show it, with your name.`,
-                  label: 'Write it',
-                  variant: 'primary',
-                  done: `Written into ROMS: ${detail.fill.value}`,
-                })}>
-                  Write Tally’s number into ROMS
-                </Button>
-              )}
+              {fillLine}
             </div>
           )}
 
@@ -158,7 +217,7 @@ export default function MatchDetail({
               <h3 className="font-semibold text-gray-900">Checks</h3>
               <ul className="mt-1 space-y-1">
                 {detail.checks.map((c) => {
-                  const t = CHECK_TEXT[c.code];
+                  const t = (linked.length > 1 ? CHECK_TEXT_SEVERAL : CHECK_TEXT)[c.code];
                   return (
                     <li key={c.code} className="flex items-start gap-2">
                       {c.ok ? <CheckCircle2 size={15} className="text-green-600 mt-0.5 shrink-0" />
@@ -174,28 +233,31 @@ export default function MatchDetail({
             </div>
           )}
 
-          {(detail.candidates?.length > 0 || canReview) && (
+          {(rows.length > 0 || canReview) && (
             <div>
-              <h3 className="font-semibold text-gray-900">{detail.candidates?.length ? `Tally ${noun}s RAMS considered` : `No Tally ${noun} found`}</h3>
-              {detail.candidates?.length > 0 && (
+              <h3 className="font-semibold text-gray-900">{rows.length ? `Tally ${noun}s RAMS considered` : `No Tally ${noun} found`}</h3>
+              {canTick && <p className="text-gray-500 mt-0.5">Billed on more than one invoice? Tick each one, then use them together.</p>}
+              {rows.length > 0 && (
                 <div className={`${TABLE_BOX} ${IN_POPUP} mt-1 border border-gray-200 rounded-lg`}>
                   <table className="w-full text-sm">
                     <thead className={STICKY_HEAD}><tr className="text-left text-gray-600">
-                      {['Company', 'Number', 'Date', 'Party', 'Narration', 'Amount', 'Found by', ''].map((h) => <th key={h} className={`px-3 py-2 font-semibold whitespace-nowrap ${HEAD_CELL}`}>{h}</th>)}
+                      {canTick && <th className={`pl-3 pr-1 py-2 ${HEAD_CELL}`}><span className="sr-only">Tick</span></th>}
+                      {['Company', 'Number', 'Date', 'Party', 'Narration', 'Amount', 'Found by', ''].map((h) => <th key={h} className={`px-2 py-2 font-semibold whitespace-nowrap ${HEAD_CELL}`}>{h}</th>)}
                     </tr></thead>
                     <tbody>
-                      {detail.candidates.map((c) => {
-                        const isCurrent = current && c.guid === current.guid;
+                      {rows.map((c) => {
+                        const isCurrent = isLinked(c);
                         return (
-                          <tr key={`${c.company_id}:${c.guid}`} className={`border-t border-gray-100 ${isCurrent ? 'bg-green-50/60' : ''}`}>
-                            <td className="px-3 py-2">{c.company}</td>
-                            <td className="px-3 py-2 font-medium whitespace-nowrap">{c.number}</td>
-                            <td className="px-3 py-2 whitespace-nowrap">{formatDay(c.date)}</td>
-                            <td className="px-3 py-2">{c.party}</td>
-                            <td className="px-3 py-2"><Narration text={c.narration} missing={c.narration_missing} /></td>
-                            <td className="px-3 py-2 tabular-nums whitespace-nowrap">{rupees(c.total_paise)}</td>
-                            <td className="px-3 py-2 text-gray-500">{(c.via || []).map((m) => METHOD_TEXT[m] || m).join(', ')}</td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                          <tr key={keyOf(c)} className={`border-t border-gray-100 ${isCurrent ? 'bg-green-50/60' : ''}`}>
+                            {canTick && <td className="pl-3 pr-1 py-2"><input type="checkbox" aria-label={`Tick ${c.number}`} className={TICK} checked={isTicked(c)} onChange={() => toggle(c)} /></td>}
+                            <td className="px-2 py-2">{c.company}</td>
+                            <td className="px-2 py-2 font-medium whitespace-nowrap">{c.number}</td>
+                            <td className="px-2 py-2 whitespace-nowrap">{formatDay(c.date)}</td>
+                            <td className="px-2 py-2">{c.party}</td>
+                            <td className="px-2 py-2"><Narration text={c.narration} missing={c.narration_missing} /></td>
+                            <td className="px-2 py-2 tabular-nums whitespace-nowrap">{formatRupees(c.total_paise)}</td>
+                            <td className="px-2 py-2 text-gray-500">{(c.via || []).map((m) => METHOD_TEXT[m] || m).join(', ')}</td>
+                            <td className="px-2 py-2 text-right whitespace-nowrap">
                               {canReview && !isCurrent && (
                                 <Button size="sm" variant="outline" onClick={() => setConfirm(pickDialog(c))}>Use this {noun}</Button>
                               )}
@@ -222,15 +284,27 @@ export default function MatchDetail({
                 <ul className="mt-2 divide-y divide-gray-100 border border-gray-200 rounded-lg">
                   {found.length === 0 && <li className="px-3 py-2 text-gray-400">Nothing found.</li>}
                   {found.map((v) => (
-                    <li key={`${v.company_id}:${v.guid}`} className="px-3 py-2 flex items-center justify-between gap-2">
-                      <span>
-                        {v.company} · <span className="font-medium">{v.number}</span> · {formatDay(v.date)} · {v.party} · {rupees(v.total_paise)}
+                    <li key={keyOf(v)} className="px-3 py-2 flex items-center justify-between gap-2">
+                      {canTick && <input type="checkbox" aria-label={`Tick ${v.number}, found by search`} className={`shrink-0 ${TICK}`} checked={isTicked(v)} onChange={() => toggle(v)} />}
+                      <span className="flex-1">
+                        {v.company} · <span className="font-medium">{v.number}</span> · {formatDay(v.date)} · {v.party} · {formatRupees(v.total_paise)}
                         <Narration text={v.narration} missing={v.narration_missing} className="mt-0.5" />
                       </span>
                       <Button size="sm" variant="outline" onClick={() => setConfirm(pickDialog(v))}>Use this {noun}</Button>
                     </li>
                   ))}
                 </ul>
+              )}
+              {canUseTicked && (
+                <div role="region" aria-label="Ticked invoices" className="flex flex-wrap items-center gap-2 mt-2 rounded-lg border border-brand/30 bg-brand-surface px-3 py-2">
+                  <p className="text-gray-800 min-w-0"><strong>{ticked.length} ticked:</strong> {ticked.map((v) => v.number).join(', ')}</p>
+                  <div className="ml-auto flex gap-2">
+                    <Button size="sm" onClick={() => setConfirm(ticked.length > 1 ? pickSeveralDialog(ticked) : pickDialog(ticked[0]))}>
+                      {ticked.length > 1 ? `Use these ${ticked.length} invoices` : 'Use only this invoice'}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setTicks(null)}>Clear</Button>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -257,7 +331,7 @@ export default function MatchDetail({
               {decisions.length > 0 && (
                 <Button variant="ghost" onClick={() => setConfirm({ action: 'undo', title: 'Undo decisions', message: `Take back the decisions on ${title}? RAMS will match it automatically again.`, label: 'Undo', variant: 'primary', done: 'Back to automatic matching' })}>Undo my decisions</Button>
               )}
-              {detail.voucher_guid && (
+              {detail.voucher_guid && linked.length < 2 && (
                 <Button variant="danger" onClick={() => setConfirm({ action: 'reject', title: `Reject this ${noun}`, message: `${detail.voucher_number} is not the ${noun} for ${title}? RAMS will never suggest it for this row again.`, label: 'Reject', variant: 'danger', done: `Rejected ${detail.voucher_number}` })}>Reject</Button>
               )}
               {detail.voucher_guid && detail.method !== 'person' && (
@@ -277,7 +351,49 @@ export default function MatchDetail({
         confirmLabel={confirm?.label}
         variant={confirm?.variant}
         loading={busy}
-      />
+      >
+        {confirm?.vouchers && <TogetherSummary vouchers={confirm.vouchers} lines={detail?.lines || []} />}
+      </ConfirmDialog>
     </Modal>
+  );
+}
+
+// ROMS's Bill No and Bill Date: a line for each bill when it holds several.
+function BillNos({ no, date }) {
+  const nos = linesOf(no);
+  const dates = linesOf(date);
+  if (nos.length < 2 || nos.length !== dates.length) return <>{inLine(no) || 'blank'}{date ? ` · ${formatDays(date)}` : ''}</>;
+  return nos.map((n, i) => <span key={n} className="block">{n} · {formatDay(dates[i])}</span>);
+}
+
+// What several invoices come to together, against the PO: more than the PO
+// usually means one of them replaced another (credited in full, billed again).
+function TogetherSummary({ vouchers, lines }) {
+  const poQty = lines.reduce((n, l) => n + Number(l.qty || 0), 0);
+  const known = vouchers.every((v) => v.qty != null);
+  const qty = vouchers.reduce((n, v) => n + Number(v.qty || 0), 0);
+  return (
+    <div className="space-y-2">
+      <ul className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+        {vouchers.map((v) => (
+          <li key={keyOf(v)} className="px-3 py-1.5 flex flex-wrap justify-between gap-x-3">
+            <span><span className="font-medium">{v.number}</span> <span className="text-gray-500">{v.company} · {formatDay(v.date)}</span></span>
+            <span className="tabular-nums">{formatRupees(v.total_paise)}</span>
+          </li>
+        ))}
+        <li className="px-3 py-1.5 flex justify-between font-medium">
+          <span>Total</span>
+          <span className="tabular-nums">{formatRupees(vouchers.reduce((n, v) => n + Number(v.total_paise || 0), 0))}</span>
+        </li>
+      </ul>
+      {known && poQty > 0 && <p className="text-gray-700">Quantity: {pieces(qty)} on these invoices together, {pieces(poQty)} on the PO.</p>}
+      {known && poQty > 0 && qty > poQty && (
+        <p className="flex items-start gap-1.5 text-amber-700">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+          <span>That is more than the PO. If one invoice replaced another (credited in full and billed again), use only the one that stands.</span>
+        </p>
+      )}
+      <p className="text-gray-500">In ROMS, auto-fill puts each Bill No on its own line, with its own date.</p>
+    </div>
   );
 }

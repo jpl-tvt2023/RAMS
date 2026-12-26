@@ -6,7 +6,7 @@ import { getExceptions } from '../../api/reports.api';
 import { useKeyedLoad } from '../../hooks/useKeyedLoad';
 import { useSessionState } from '../../hooks/useSessionState';
 import { reasonText } from '../../utils/matchReasons';
-import { formatDay, formatRupees } from '../../utils/formatters';
+import { formatDay, formatRupees, inLine } from '../../utils/formatters';
 import Narration from '../../components/shared/Narration';
 
 // Reports -> Exceptions: everything that needs a person, by kind, each saying
@@ -30,11 +30,11 @@ function Row({ code, r }) {
     );
   }
   if (code === 'autofill_refused') {
-    return <li>{r.kind === 'po' ? `PO ${r.po_id}` : `RTV ${r.rtv_no || r.id}`} · {r.value} · <span className="text-danger">{r.reason}</span>{r.dry ? ' (Preview)' : ''}</li>;
+    return <li>{r.kind === 'po' ? `PO ${r.po_id}` : `RTV ${r.rtv_no || r.id}`} · {inLine(r.value)} · <span className="text-danger">{r.reason}</span>{r.dry ? ' (Preview)' : ''}</li>;
   }
   const what = r.kind === 'po' ? `PO ${r.po_id}` : `RTV ${r.rtv_no || r.id} (PO ${r.po_id})`;
   const why = r.reason === 'autofill_differs'
-    ? `ROMS has ${r.params.typed}, Tally says ${r.params.number}`
+    ? `ROMS has ${inLine(r.params.typed)}, Tally says ${inLine(r.params.number)}`
     : reasonText(r.kind, r.reason, { ...r.params, vendor: r.vendor });
   return <li>{what}{r.vendor ? ` · ${r.vendor}` : ''}{r.age_days != null ? ` · ${r.age_days} days` : ''} · <span className="text-gray-600">{why}</span></li>;
 }

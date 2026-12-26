@@ -20,6 +20,8 @@ const MODES = ['match', 'transfer', 'skip'];
 const PARTY_KINDS = ['vendor', 'internal', 'other'];
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 200;
+// How many invoices one PO can be linked to. Far above what a real PO has.
+const PICK_MAX = 10;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const sendError = (res, next, err) => (err.status && err.status < 500
@@ -110,6 +112,12 @@ const RESULT_SELECT = `
     LEFT JOIN roms_rtv t ON r.target_kind = 'rtv' AND t.id = CAST(r.target_id AS INTEGER)
     LEFT JOIN autofill_items ai ON ai.target_kind = r.target_kind AND ai.target_id = r.target_id`;
 
+// A PO linked to an invoice in this WHERE: every one it is linked to, not just
+// the first, which is all match_results holds.
+const linkedTo = (condition) => `EXISTS (
+  SELECT 1 FROM doc_links d JOIN tally_vouchers dv ON dv.company_id = d.company_id AND dv.guid = d.voucher_guid
+   WHERE d.target_kind = r.target_kind AND d.target_id = r.target_id AND d.status IN ('auto','confirmed') AND ${condition})`;
+
 // The linked voucher's narration is read from Tally's copy now, not from the
 // snapshot in match_results.detail.
 function shapeResult(r, { full = false, rule } = {}) {
@@ -131,6 +139,11 @@ function shapeResult(r, { full = false, rule } = {}) {
     voucher_number: r.voucher_number,
     voucher_date: r.voucher_date,
     ...narration,
+    // Every linked voucher, oldest first. voucher_* above is the first: a PO
+    // has more than one only when a person said it was billed on several.
+    invoices: detail.invoices || (r.voucher_guid ? [{
+      company_id: Number(r.company_id), company: r.company || null, guid: r.voucher_guid, number: r.voucher_number, date: r.voucher_date, ...narration,
+    }] : []),
     fill: parse(r.fill, null),
     // Where auto-fill is with this row: the open item's state, or when RAMS
     // last wrote it into ROMS.
@@ -160,12 +173,36 @@ function shapeResult(r, { full = false, rule } = {}) {
   return out;
 }
 
-// A result in full, each candidate with its narration.
+// (companyId, guid) => { party, total_paise, qty } of the vouchers given. qty
+// is the pieces on its lines, null when it has none.
+async function voucherFacts(vouchers) {
+  const guids = [...new Set(vouchers.map((v) => v.guid))];
+  const found = new Map();
+  if (guids.length) {
+    const rows = await rowsOf(`SELECT v.company_id, v.guid, v.party, v.total_paise,
+                                      (SELECT SUM(ABS(l.qty)) FROM tally_vch_inventory_lines l WHERE l.voucher_id = v.id) AS qty
+                                 FROM tally_vouchers v WHERE v.guid IN (${guids.map(() => '?').join(',')})`, guids);
+    for (const r of rows) {
+      found.set(`${Number(r.company_id)}|${r.guid}`, {
+        party: r.party || '', total_paise: r.total_paise == null ? null : Number(r.total_paise), qty: r.qty == null ? null : Number(r.qty),
+      });
+    }
+  }
+  return (companyId, guid) => found.get(`${Number(companyId)}|${guid}`) || { party: '', total_paise: null, qty: null };
+}
+
+// A result in full, each candidate and linked voucher with its narration and
+// quantity.
 async function fullResult(row) {
   const rule = await loadNarrationRule(db);
   const out = shapeResult(row, { full: true, rule });
-  const narrationFor = await narrationLookup(db, out.candidates.map((c) => [c.company_id, c.guid]), rule);
-  out.candidates = out.candidates.map((c) => ({ ...c, ...narrationFor(c.company_id, c.guid) }));
+  const all = [...out.candidates, ...out.invoices];
+  const [narrationFor, factsOf] = await Promise.all([
+    narrationLookup(db, all.map((c) => [c.company_id, c.guid]), rule), voucherFacts(all),
+  ]);
+  const dress = (c) => ({ ...factsOf(c.company_id, c.guid), ...c, ...narrationFor(c.company_id, c.guid) });
+  out.candidates = out.candidates.map(dress);
+  out.invoices = out.invoices.map(dress);
   return out;
 }
 
@@ -182,11 +219,15 @@ async function results(req, res, next) {
     }
     if (q.reason) { where.push('r.reason = ?'); args.push(String(q.reason)); }
     if (q.vendor) { where.push('r.vendor = ?'); args.push(String(q.vendor)); }
-    if (q.company_id) { where.push('r.company_id = ?'); args.push(Number(q.company_id)); }
+    if (q.company_id) {
+      where.push(`(r.company_id = ? OR ${linkedTo('d.company_id = ?')})`);
+      args.push(Number(q.company_id), Number(q.company_id));
+    }
     if (q.q && String(q.q).trim()) {
       const like = `%${String(q.q).trim()}%`;
-      where.push(`(r.po_id LIKE ? OR p.vendor_po_id LIKE ? OR p.bill_no LIKE ? OR r.voucher_number LIKE ? OR t.rtv_no LIKE ? OR t.cn_number LIKE ?)`);
-      args.push(like, like, like, like, like, like);
+      where.push(`(r.po_id LIKE ? OR p.vendor_po_id LIKE ? OR p.bill_no LIKE ? OR r.voucher_number LIKE ? OR t.rtv_no LIKE ? OR t.cn_number LIKE ?
+                   OR ${linkedTo('dv.number LIKE ?')})`);
+      args.push(like, like, like, like, like, like, like);
     }
     const page = Math.max(1, Number.parseInt(q.page, 10) || 1);
     const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number.parseInt(q.page_size, 10) || PAGE_SIZE));
@@ -201,10 +242,16 @@ async function results(req, res, next) {
       loadNarrationRule(db),
       lastChanges(db, kind, rows.map((r) => r.target_id), { by: 'ref' }),
     ]);
+    const shaped = rows.map((r) => shapeResult(r, { rule }));
+    // The first voucher's narration came with the row: only a PO on several
+    // invoices needs the others' looked up.
+    const several = shaped.filter((r) => r.invoices.length > 1);
+    const narrationFor = await narrationLookup(db, several.flatMap((r) => r.invoices.map((v) => [v.company_id, v.guid])), rule);
+    for (const r of several) r.invoices = r.invoices.map((v) => ({ ...v, ...narrationFor(v.company_id, v.guid) }));
     res.json({
       // last_change: the last thing a person did to this PO or RTV row in
       // RAMS -- a match decision, or an auto-fill approval, retry or overwrite.
-      rows: rows.map((r) => ({ ...shapeResult(r, { rule }), last_change: changes.get(String(r.target_id)) || null })),
+      rows: shaped.map((r) => ({ ...r, last_change: changes.get(String(r.id)) || null })),
       total: Number(total), page, page_size: pageSize,
     });
   } catch (err) { next(err); }
@@ -271,31 +318,51 @@ async function voucherFor(kind, companyId, guid) {
 const label = (kind, row) => (kind === 'po' ? `PO ${row.po_id}` : `RTV ${row.rtv_no || row.target_id} (PO ${row.po_id})`);
 const noun = (kind) => (kind === 'po' ? 'invoice' : 'credit note');
 
+// The vouchers a decision names, oldest first. A pick may list several (a PO
+// billed on more than one invoice). With none named it is what is linked now,
+// which for a reject must be a single one.
+async function decidedVouchers(kind, action, row, body) {
+  let named;
+  if (body.vouchers !== undefined) {
+    if (action !== 'pick' || !Array.isArray(body.vouchers)) throw fail(400, `Say which ${noun(kind)}`);
+    named = body.vouchers.map((v) => ({ company_id: v?.company_id, guid: v?.voucher_guid }));
+  } else if (body.voucher_guid != null) {
+    named = [{ company_id: body.company_id ?? row.company_id, guid: body.voucher_guid }];
+  } else {
+    named = shapeResult(row).invoices;
+    if (action === 'reject' && named.length > 1) throw fail(400, `This PO is linked to ${named.length} invoices — say which one to reject`);
+  }
+  if (!named.length || named.some((v) => v.company_id == null || !Number.isInteger(Number(v.company_id)) || !v.guid)) throw fail(400, `Say which ${noun(kind)}`);
+  const distinct = [...new Map(named.map((v) => [`${Number(v.company_id)}|${v.guid}`, v])).values()];
+  if (kind !== 'po' && distinct.length > 1) throw fail(400, 'An RTV row takes one credit note');
+  if (distinct.length > PICK_MAX) throw fail(400, `A PO can be linked to at most ${PICK_MAX} invoices`);
+  const found = [];
+  for (const v of distinct) found.push(await voucherFor(kind, v.company_id, v.guid));
+  return found.sort((a, b) => a.date.localeCompare(b.date) || String(a.number || '').localeCompare(String(b.number || '')));
+}
+
+const andList = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+
 async function decide(req, res, next, action) {
   try {
     const { kind, id } = req.params;
     const row = await loadResult(kind, id);
     const role = kind === 'po' ? 'invoice' : 'credit_note';
-    let v = null;
-    if (action !== 'undo') {
-      const body = req.body || {};
-      const companyId = body.company_id ?? row.company_id;
-      const guid = body.voucher_guid ?? row.voucher_guid;
-      if (companyId == null || !guid) throw fail(400, `Say which ${noun(kind)}`);
-      v = await voucherFor(kind, companyId, guid);
-    }
-    const what = v ? `${noun(kind)} ${v.number || '(no number)'} (${v.code}, ${v.date})` : '';
+    const chosen = action === 'undo' ? [] : await decidedVouchers(kind, action, row, req.body || {});
+    const what = `${noun(kind)}${chosen.length > 1 ? 's' : ''} ${andList(chosen.map((v) => `${v.number || '(no number)'} (${v.code}, ${v.date})`))}`;
     await inTx(async (tx) => {
       if (action === 'undo') {
         await tx.execute({ sql: "DELETE FROM doc_links WHERE target_kind = ? AND target_id = ? AND status IN ('confirmed','rejected')", args: [kind, String(id)] });
-      } else {
-        if (action === 'pick' || action === 'confirm') {
-          // One settled answer per row: a new pick replaces an earlier one.
-          await tx.execute({
-            sql: "DELETE FROM doc_links WHERE target_kind = ? AND target_id = ? AND status = 'confirmed' AND NOT (company_id = ? AND voucher_guid = ?)",
-            args: [kind, String(id), Number(v.company_id), v.guid],
-          });
-        }
+      } else if (action === 'pick' || action === 'confirm') {
+        // One settled answer per row, of one voucher or several: a new pick
+        // replaces an earlier one.
+        await tx.execute({
+          sql: `DELETE FROM doc_links WHERE target_kind = ? AND target_id = ? AND status = 'confirmed'
+                   AND NOT (${chosen.map(() => '(company_id = ? AND voucher_guid = ?)').join(' OR ')})`,
+          args: [kind, String(id), ...chosen.flatMap((v) => [Number(v.company_id), v.guid])],
+        });
+      }
+      for (const v of chosen) {
         await tx.execute({
           sql: `INSERT INTO doc_links (target_kind, target_id, role, company_id, voucher_guid, method, status, decided_by, decided_at)
                 VALUES (?, ?, ?, ?, ?, 'person', ?, ?, datetime('now'))
@@ -328,7 +395,8 @@ const reject = (req, res, next) => decide(req, res, next, 'reject');
 const undo = (req, res, next) => decide(req, res, next, 'undo');
 
 // GET /api/matching/vouchers?kind=po|rtv&q= -- Tally vouchers to pick from by
-// number or party, when the right one isn't among the candidates.
+// number or party, when the right one isn't among the candidates. qty: the
+// pieces on it.
 async function searchVouchers(req, res, next) {
   try {
     const kind = KINDS.includes(req.query.kind) ? req.query.kind : 'po';
@@ -342,10 +410,10 @@ async function searchVouchers(req, res, next) {
         ORDER BY v.date DESC LIMIT 20`,
       [kind === 'po' ? 'Sales' : 'Credit Note', MATCH_FROM, `%${q}%`, `%${q}%`],
     );
-    const rule = await loadNarrationRule(db);
+    const [rule, factsOf] = await Promise.all([loadNarrationRule(db), voucherFacts(rows)]);
     res.json({
       rows: rows.map((r) => ({
-        ...r, ...narrationOf(rule, r), company_id: Number(r.company_id), total_paise: r.total_paise == null ? null : Number(r.total_paise),
+        ...r, ...narrationOf(rule, r), company_id: Number(r.company_id), total_paise: r.total_paise == null ? null : Number(r.total_paise), qty: factsOf(r.company_id, r.guid).qty,
       })),
     });
   } catch (err) { next(err); }

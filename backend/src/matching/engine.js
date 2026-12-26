@@ -8,7 +8,8 @@
 // proposed again.
 //
 // Every PO and RTV row gets one outcome:
-//   linked       one Tally voucher, and nothing a check holds back
+//   linked       one Tally voucher, and nothing a check holds back (or the
+//                several invoices a person said the PO was billed on)
 //   review       a person decides (reason says why)
 //   waiting      nothing in Tally yet -- normal for a PO not invoiced yet
 //   not_matched  out of scope (vendor setting, RTV row ROMS can't fill)
@@ -16,6 +17,7 @@
 const {
   DocIndex, exactKey, normKey, compactKey, splitRefs, serialOf, withoutLabel, howTyped,
 } = require('./docno');
+const { linesOf, joinedForm } = require('./bills');
 
 const STRENGTHS = ['exact', 'normalised', 'compact'];
 const RETURNED_TO_VENDOR = 'Returned to Vendor';
@@ -166,6 +168,9 @@ function matchAll(input) {
   }
   const decisionsFor = (kind, id) => decided.get(`${kind}|${id}`) || { confirmed: [], rejected: new Set() };
 
+  // Oldest first, then by number (701 before 1219), so a PO on several invoices
+  // always lists them the same way.
+  const byDate = (a, b) => String(a.date).localeCompare(String(b.date)) || a.number.localeCompare(b.number, 'en', { numeric: true }) || a.key.localeCompare(b.key);
   const uniq = (entries) => [...new Map(entries.map((e) => [e.key, e])).values()];
   const candidate = (v, via) => ({
     company_id: v.company_id, company: v.company, guid: v.guid, number: v.number, date: v.date,
@@ -244,6 +249,15 @@ function matchAll(input) {
     return { field, current: cur, current_date: text(currentDate), value: v.number, date: v.date, kind };
   };
 
+  // The Bill No and Bill Date of a PO: a line for each of its invoices, oldest
+  // first. What ROMS holds is a form of them when each line is a way of writing
+  // one of them, or when it is all of them typed into one line.
+  const billFill = (p, chosen) => {
+    const numbers = chosen.map((v) => v.number);
+    const isForm = (typed) => linesOf(typed).every((line) => numbers.some((n) => fits(line, n))) || joinedForm(typed, numbers);
+    return fillOf('bill_no', p.bill_no, p.bill_date, { number: numbers.join('\n'), date: chosen.map((v) => v.date).join('\n') }, isForm);
+  };
+
   // The checks on a linked invoice. Each returns null (passes or can't tell)
   // or { code, params }.
   function runChecks(p, chosen, { otherInvoices = [] }) {
@@ -266,7 +280,9 @@ function matchAll(input) {
     if (otherInvoices.length) add('split', { count: otherInvoices.length + chosen.length, others: otherInvoices.slice(0, 5) });
     const poQty = poLines.reduce((n, l) => n + Number(l.qty || 0), 0);
     const invQty = invItems.reduce((n, i) => n + Math.abs(Number(i.qty || 0)), 0);
-    if (poQty > 0 && invQty > poQty * (1 + Number(s.qty_tolerance_pct || 0) / 100)) add('qty', { po_qty: poQty, invoice_qty: invQty });
+    if (poQty > 0 && invQty > poQty * (1 + Number(s.qty_tolerance_pct || 0) / 100)) {
+      add('qty', { po_qty: poQty, invoice_qty: invQty, ...(chosen.length > 1 ? { invoices: chosen.length } : {}) });
+    }
     const earliest = chosen.map((v) => v.date).sort()[0];
     if (p.po_date && earliest && earliest < addDays(p.po_date, -Number(s.date_tolerance_days || 0))) {
       add('date', { po_date: p.po_date, invoice_date: earliest });
@@ -278,13 +294,18 @@ function matchAll(input) {
   const links = [];
   const poResult = new Map();
 
+  // One invoice, or the several a person settled the PO with: the first by date
+  // is the result's own voucher, detail.invoices lists them all.
   function settle(p, chosen, method, extra = {}) {
     const result = {
       target_kind: 'po', target_id: p.po_id, po_id: p.po_id, vendor: p.vendor,
       outcome: 'linked', reason: null, method,
       company_id: chosen[0].company_id, voucher_guid: chosen[0].guid, voucher_number: chosen[0].number, voucher_date: chosen[0].date,
-      detail: { how: extra.how || [], checks: [], notes: [], candidates: extra.candidates || chosen.map((v) => candidate(v, [method])), person: extra.person || null },
-      fill: chosen.length === 1 ? fillOf('bill_no', p.bill_no, p.bill_date, chosen[0], fits) : null,
+      detail: {
+        how: extra.how || [], checks: [], notes: [], candidates: extra.candidates || chosen.map((v) => candidate(v, [method])), person: extra.person || null,
+        ...(chosen.length > 1 ? { invoices: chosen.map((v) => candidate(v, [method])) } : {}),
+      },
+      fill: billFill(p, chosen),
       chosen,
       byPerson: Boolean(extra.person),
       orderCands: extra.orderCands || [],
@@ -320,18 +341,20 @@ function matchAll(input) {
     }
     const { confirmed, rejected } = decisionsFor('po', p.po_id);
     const typed = text(p.bill_no);
+    const bills = linesOf(typed);
     const keep = (e) => !rejected.has(e.key);
     const orderHit = s.use_order_no && text(p.vendor_po_id) ? findOrder(text(p.vendor_po_id)) : null;
     const orderAll = orderHit ? uniq(orderHit.entries) : [];
     const orderCands = orderAll.filter(keep);
-    const billHit = s.use_bill_no && typed ? findBill(typed) : null;
-    const billAll = billHit ? uniq(billHit.entries) : [];
+    // What each bill typed in ROMS finds: one, unless ROMS lists several.
+    const billHits = s.use_bill_no ? bills.map((bill) => ({ bill, ...findBill(bill) })).filter((h) => h.method) : [];
+    const billAll = uniq(billHits.flatMap((h) => h.entries));
     const billCands = billAll.filter(keep);
-    plans.push({ p, mode, confirmed, typed, orderHit, orderAll, orderCands, billHit, billAll, billCands });
+    plans.push({ p, mode, confirmed, typed, bills, orderHit, orderAll, orderCands, billHits, billAll, billCands });
     const claims = confirmed.length
       ? confirmed.map((d) => keyOf(d.company_id, d.voucher_guid))
-      : typed ? orderCands.filter((v) => fits(typed, v.number)).map((v) => v.key) : [];
-    if (claims.length === 1 || confirmed.length) for (const k of claims) if (!claimedBy.has(k)) claimedBy.set(k, p.po_id);
+      : orderCands.filter((v) => bills.some((bill) => fits(bill, v.number))).map((v) => v.key);
+    if (claims.length <= bills.length || confirmed.length) for (const k of claims) if (!claimedBy.has(k)) claimedBy.set(k, p.po_id);
   }
 
   for (const plan of plans) {
@@ -343,28 +366,45 @@ function matchAll(input) {
       continue;
     }
     const {
-      confirmed, typed, orderHit, orderAll, orderCands, billHit, billAll, billCands,
+      confirmed, typed, bills, orderHit, orderAll, orderCands, billHits, billAll, billCands,
     } = plan;
+    const [billHit] = billHits;
+    const billDate = linesOf(p.bill_date).sort().pop() || null; // the latest, when there are several
     // The order's invoices this PO can have: not one another PO claims.
     const ownOrder = orderCands.filter((v) => !claimedBy.has(v.key) || claimedBy.get(v.key) === p.po_id);
     const how = [];
     if (orderHit) how.push({ code: orderHit.method, params: { value: p.vendor_po_id, used: orderHit.used, level: orderHit.level, count: orderAll.length } });
-    if (billHit) how.push({ code: billHit.method, params: { typed, level: billHit.level, count: billAll.length } });
+    for (const h of billHits) how.push({ code: h.method, params: { typed: h.bill, level: h.level, count: uniq(h.entries).length } });
     const allCands = uniq([...orderCands, ...billCands]).map((v) => candidate(v, [
-      ...(orderCands.includes(v) ? [orderHit.method] : []), ...(billCands.includes(v) ? [billHit.method] : []),
+      ...(orderCands.includes(v) ? [orderHit.method] : []), ...(billCands.includes(v) ? [billHits.find((h) => h.entries.includes(v)).method] : []),
     ]));
+
+    // Typed, and not in Tally: normal for a few days, then a person looks.
+    const notInTally = (missing, candidates = []) => {
+      const from = billDate || text(p.dispatch_date) || text(p.po_date) || today;
+      const until = addDays(from, Number(s.grace_days || 0));
+      return today > until
+        ? open(p, 'review', 'bill_not_in_tally', { typed: missing, since: from, days: Number(s.grace_days || 0) }, { how, candidates })
+        : open(p, 'waiting', 'bill_waiting', { typed: missing, until }, { how, candidates });
+    };
 
     let r;
     if (confirmed.length) {
-      const chosen = confirmed.map((d) => byKey.get(keyOf(d.company_id, d.voucher_guid))).filter(Boolean);
+      const chosen = confirmed.map((d) => byKey.get(keyOf(d.company_id, d.voucher_guid))).filter(Boolean).sort(byDate);
       if (chosen.length === confirmed.length) {
         r = settle(p, chosen, 'person', {
           how, candidates: allCands, orderCands,
           person: { status: 'confirmed', by: confirmed[0].decided_by_name || null, at: confirmed[0].decided_at || null },
         });
       } else {
-        r = open(p, 'review', 'confirmed_gone', { count: confirmed.length - chosen.length }, { how, candidates: allCands });
+        r = open(p, 'review', 'confirmed_gone', { count: confirmed.length - chosen.length, of: confirmed.length }, { how, candidates: allCands });
       }
+    } else if (bills.length > 1 && (orderAll.length || billAll.length)) {
+      // ROMS lists several bills on this PO. Only a person links several.
+      const missing = bills.filter((bill) => !billHits.some((h) => h.bill === bill) && !orderAll.some((v) => fits(bill, v.number)));
+      if (missing.length) r = notInTally(missing.join('\n'), allCands);
+      else if (allCands.length) r = open(p, 'review', 'bills_listed', { typed, count: bills.length }, { how, candidates: allCands });
+      else r = open(p, 'review', 'rejected_all', { count: uniq([...orderAll, ...billAll]).length }, { how, candidates: [] });
     } else if (orderCands.length === 1) {
       const [v] = orderCands;
       if (!typed || fits(typed, v.number)) {
@@ -385,7 +425,7 @@ function matchAll(input) {
         r = open(p, 'review', 'several_invoices', { count: ownOrder.length || orderCands.length, typed }, { how, candidates: allCands, method: orderHit.method });
       }
     } else if (billCands.length) {
-      const choice = pick(billCands, text(p.bill_date) || text(p.dispatch_date) || text(p.po_date));
+      const choice = pick(billCands, billDate || text(p.dispatch_date) || text(p.po_date));
       if (choice.chosen) {
         how.push({ code: `pick_${choice.by}`, params: { count: billCands.length } });
         r = settle(p, [choice.chosen], billHit.method, { how, candidates: allCands });
@@ -398,11 +438,7 @@ function matchAll(input) {
     } else if (orderAll.length || billAll.length) {
       r = open(p, 'review', 'rejected_all', { count: uniq([...orderAll, ...billAll]).length }, { how, candidates: [] });
     } else if (typed) {
-      const from = text(p.bill_date) || text(p.dispatch_date) || text(p.po_date) || today;
-      const until = addDays(from, Number(s.grace_days || 0));
-      r = today > until
-        ? open(p, 'review', 'bill_not_in_tally', { typed, since: from, days: Number(s.grace_days || 0) }, { how })
-        : open(p, 'waiting', 'bill_waiting', { typed, until }, { how });
+      r = notInTally(typed);
     } else {
       r = open(p, 'waiting', 'not_invoiced', { vendor_po_id: text(p.vendor_po_id) }, { how });
     }
@@ -482,6 +518,9 @@ function matchAll(input) {
     const against = s.cn_agst_ref
       ? uniq(invoices.flatMap((v) => notesAgainst.get(`${v.company_id}|${exactKey(v.number)}`) || []))
       : [];
+    const numbersOf = (list) => list.map((v) => v.number).join(', ');
+    // Which of the PO's invoices a credit note settles.
+    const settledBy = (n) => invoices.filter((v) => v.company_id === n.company_id && n.agstRefs.some((bill) => exactKey(bill) === exactKey(v.number)));
     const used = new Set();
     const pending = [];
     for (const row of rows) {
@@ -540,13 +579,13 @@ function matchAll(input) {
       if (!invoices.length) {
         Object.assign(r, { outcome: 'waiting', reason: poRes && poRes.outcome === 'review' ? 'po_needs_review' : 'po_not_linked' });
       } else if (!left.length) {
-        Object.assign(r, { outcome: 'waiting', reason: 'no_cn_yet', detail: { ...r.detail, params: { ...r.detail.params, invoice: invoices[0].number } } });
+        Object.assign(r, { outcome: 'waiting', reason: 'no_cn_yet', detail: { ...r.detail, params: { ...r.detail.params, invoice: numbersOf(invoices) } } });
       } else if (left.length === 1 && pending.length === 1) {
         Object.assign(r, { outcome: 'linked', method: 'agst_ref', company_id: left[0].company_id, voucher_guid: left[0].guid, voucher_number: left[0].number, voucher_date: left[0].date, fill: fillOf('cn_number', row.cn_number, row.cn_date, left[0], fitsCn) });
-        r.detail.how = [{ code: 'agst_ref', params: { invoice: invoices[0].number } }];
+        r.detail.how = [{ code: 'agst_ref', params: { invoice: numbersOf(settledBy(left[0])) } }];
         links.push({ target_kind: 'rtv', target_id: r.target_id, role: 'credit_note', company_id: left[0].company_id, voucher_guid: left[0].guid, method: 'agst_ref' });
       } else {
-        Object.assign(r, { outcome: 'review', reason: 'several_cns', detail: { ...r.detail, params: { ...r.detail.params, count: left.length, rows: pending.length } } });
+        Object.assign(r, { outcome: 'review', reason: 'several_cns', detail: { ...r.detail, params: { ...r.detail.params, count: left.length, rows: pending.length, ...(invoices.length > 1 ? { invoices: invoices.length } : {}) } } });
       }
     }
   }

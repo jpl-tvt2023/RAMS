@@ -229,6 +229,73 @@ describe('people decide', () => {
     }
   });
 
+  test('a PO billed on two invoices is linked to both; each can be rejected, and both numbers are planned for ROMS', async () => {
+    const named = (...keys) => ({ vouchers: keys.map((k) => ({ company_id: company.id, voucher_guid: inv[k].guid })) });
+    const numbers = (body) => body.invoices.map((v) => v.number);
+    const linkedGuids = async () => (await db.execute("SELECT voucher_guid FROM doc_links WHERE target_kind = 'po' AND target_id = 'MT3' AND status = 'confirmed' ORDER BY voucher_guid")).rows.map((r) => r.voucher_guid);
+    try {
+      // The same one twice counts once.
+      const picked = await post(accountant.token, '/results/po/MT3/pick', named('1819', '1219', '1819'));
+      expect(picked.status).toBe(200);
+      expect(picked.body).toMatchObject({ outcome: 'linked', method: 'person', voucher_number: 'MT1219/RM/26-27', notes: ['qty'] });
+      // 1819 isn't a form of either number, so only a person writes over it.
+      const both = 'MT1219/RM/26-27\nMT1819/RM/26-27';
+      expect(picked.body.fill).toMatchObject({ field: 'bill_no', kind: 'differs', current: '1819', value: both, date: '2026-07-01\n2026-07-01' });
+      expect(picked.body.invoices).toEqual([
+        expect.objectContaining({ number: 'MT1219/RM/26-27', company: 'HR', qty: 10, party: 'MT BLINK COMMERCE', narration: expect.any(String) }),
+        expect.objectContaining({ number: 'MT1819/RM/26-27', company: 'HR', qty: 10, total_paise: expect.any(Number) }),
+      ]);
+      const { rows: audits } = await db.execute("SELECT description FROM audit_logs WHERE action_type = 'MATCH_PICK' AND entity_ref = 'MT3' ORDER BY id DESC LIMIT 1");
+      expect(audits[0].description).toBe('Picked invoices MT1219/RM/26-27 (HR, 2026-07-01) and MT1819/RM/26-27 (HR, 2026-07-01) for PO MT3');
+      expect((await db.execute("SELECT state, value FROM autofill_items WHERE target_kind = 'po' AND target_id = 'MT3'")).rows).toMatchObject([{ state: 'differs', value: both }]);
+
+      // The list shows both, and finds the PO by either number.
+      for (const q of ['MT1219', 'MT1819']) {
+        const row = (await get(viewer.token, `/results?kind=po&q=${q}&company_id=${company.id}`)).body.rows.find((r) => r.id === 'MT3');
+        expect(numbers(row)).toEqual(['MT1219/RM/26-27', 'MT1819/RM/26-27']);
+        expect(row.invoices[1]).toMatchObject({ narration: expect.any(String), narration_missing: false });
+      }
+
+      // Confirm with nothing named keeps both; a reject must say which.
+      const kept = await post(accountant.token, '/results/po/MT3/confirm');
+      expect(numbers(kept.body)).toHaveLength(2);
+      const vague = await post(accountant.token, '/results/po/MT3/reject');
+      expect(vague.status).toBe(400);
+      expect(vague.body.message).toMatch(/linked to 2 invoices — say which one/);
+
+      const one = await post(accountant.token, '/results/po/MT3/reject', { company_id: company.id, voucher_guid: inv['1819'].guid });
+      expect(one.body).toMatchObject({ outcome: 'linked', voucher_number: 'MT1219/RM/26-27' });
+      expect(numbers(one.body)).toEqual(['MT1219/RM/26-27']);
+
+      // Both again, then back to a single one with the plain pick.
+      expect(numbers((await post(accountant.token, '/results/po/MT3/pick', named('1219', '1819'))).body)).toHaveLength(2);
+      const single = await post(accountant.token, '/results/po/MT3/pick', { company_id: company.id, voucher_guid: inv['1819'].guid });
+      expect(numbers(single.body)).toEqual(['MT1819/RM/26-27']);
+      expect(await linkedGuids()).toEqual([inv['1819'].guid]);
+    } finally {
+      const undone = await post(accountant.token, '/results/po/MT3/undo');
+      expect(undone.body).toMatchObject({ outcome: 'review', reason: 'bill_differs', invoices: [] });
+    }
+  });
+
+  test('a pick of several is checked: real invoices, at least one, not too many, and one credit note for an RTV row', async () => {
+    const pickPo = (vouchers) => post(accountant.token, '/results/po/MT3/pick', { vouchers });
+    const good = { company_id: company.id, voucher_guid: inv['1219'].guid };
+    for (const bad of [[], 'x', [null], [good, {}], [good, { company_id: 'x', voucher_guid: 'y' }], [good, { company_id: company.id, voucher_guid: inv.cn835.guid }]]) {
+      expect((await pickPo(bad)).status).toBe(400);
+    }
+    const many = await pickPo(Array.from({ length: 11 }, (_, i) => ({ company_id: company.id, voucher_guid: `mt-none-${i}` })));
+    expect(many.body.message).toBe('A PO can be linked to at most 10 invoices');
+    const cns = [{ company_id: company.id, voucher_guid: inv.cn835.guid }, { company_id: company.id, voucher_guid: 'another' }];
+    const rtvPick = await post(accountant.token, '/results/rtv/9001/pick', { vouchers: cns });
+    expect(rtvPick.status).toBe(400);
+    expect(rtvPick.body.message).toBe('An RTV row takes one credit note');
+    expect((await post(accountant.token, '/results/po/MT3/reject', { vouchers: [good] })).status).toBe(400);
+    expect((await post(viewer.token, '/results/po/MT3/pick', { vouchers: [good] })).status).toBe(403);
+    // Nothing was linked by any of them.
+    expect(await resultOf(viewer.token, 'po', 'MT3')).toMatchObject({ outcome: 'review', reason: 'bill_differs', decisions: [] });
+  });
+
   test('only a live voucher of the right kind can be picked', async () => {
     const res = await post(accountant.token, '/results/po/MT3/pick', { company_id: company.id, voucher_guid: inv.cn835.guid });
     expect(res.status).toBe(400);

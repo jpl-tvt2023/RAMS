@@ -152,6 +152,14 @@ For every ROMS order, RAMS looks for the Tally invoice:
 
 **A person's decision always wins.** On *Match review*, anyone allowed can confirm a link, pick a different invoice, or reject one. RAMS remembers that, whatever the rules say later.
 
+**A PO billed on two or more invoices** is linked to all of them by a person: open the PO on *Match review*, tick each invoice, and click **Use these 2 invoices**. RAMS never does this by itself.
+- **Before you confirm**, RAMS shows the invoices' total and their quantity together, next to the quantity on the PO. More than the PO usually means one invoice replaced another (credited in full and billed again), so only the one that stands should be linked. RAMS warns, and the decision is yours.
+- **In ROMS, each Bill No goes on its own line**, with that invoice's date beside it, on the PO's one row in Builty. It follows the Bill No auto-fill mode (section 9), like any other PO.
+- **If staff already entered both in ROMS**, one per line, RAMS finds both invoices and asks a person to link them.
+- **In the reports**, each invoice shows the PO. What is owed is worked out invoice by invoice, so nothing is counted twice.
+- **If one of them is later deleted or cancelled in Tally**, the PO goes back to *Needs review*.
+- **For a return**, RAMS looks for the credit note against any of the PO's invoices. If there are several, a person picks the one for that return.
+
 ## 8. Results on Royal Mart's real data
 
 Checked on the real books (MH, HR, WB) and the ROMS test copy, October 2026:
@@ -181,6 +189,7 @@ Checked on the real books (MH, HR, WB) and the ROMS test copy, October 2026:
 **What is written:**
 - a blank field gets Tally's number
 - a short form (`607`) becomes the full number (`607/RM/26-27`)
+- for a PO linked to several invoices, every number, one per line, each with its own date. Numbers staff typed together on one line (`1497/RM/26-27A-1576/RM/26-27B`) are replaced the same way
 
 **What is never written automatically:** a number that is *not* a form of Tally's. Those are listed under *Needs a person*; staff fix them in ROMS, or an Admin writes Tally's number deliberately.
 

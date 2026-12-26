@@ -1,7 +1,7 @@
 // How Match review words the engine's codes (backend/src/matching/reasons.js
 // lists them all; utils/__tests__/matchReasons.test.js checks every one has a
 // sentence here). Plain words for the office: no "AlterID", no "normalised".
-import { formatDay } from './formatters';
+import { formatDay, inLine, linesOf } from './formatters';
 
 export const OUTCOMES = {
   linked: { label: 'Linked', color: 'green', help: 'RAMS found the Tally voucher, and every check passed.' },
@@ -10,7 +10,7 @@ export const OUTCOMES = {
   not_matched: { label: 'Not matched', color: 'blue', help: 'Left out on purpose, by a vendor setting or because ROMS can\'t take a value.' },
 };
 
-const q = (v) => `“${v}”`;
+const q = (v) => `“${inLine(v)}”`;
 const day = (d) => (d ? formatDay(d) : '—');
 const list = (xs) => (xs || []).join(', ');
 
@@ -19,10 +19,15 @@ const REASON_TEXT = {
   po: {
     bill_differs: (p) => `The Bill No typed in ROMS (${q(p.typed)}) isn't a way of writing invoice ${p.number}${p.company ? ` (${p.company})` : ''}, which the Buyer's Order No found.`,
     several_invoices: (p) => `${p.count} Tally invoices carry this PO number${p.typed ? `, and the Bill No ${q(p.typed)} fits none or several of them` : ', and no Bill No says which one'}.`,
+    bills_listed: (p) => `ROMS has ${p.count} Bill Nos on this PO (${q(p.typed)}). Tick their invoices and use them together.`,
     ambiguous: (p) => `Bill No ${q(p.typed)} is on ${p.count} invoices, and the Bill Date doesn't settle which.`,
     bill_only: (p) => `Found by the Bill No alone (invoice ${p.number}). Your rules ask a person to confirm these.`,
     rejected_all: () => 'Every invoice RAMS found was rejected by a person. Pick the right one, or wait for Tally.',
-    confirmed_gone: () => 'The invoice a person confirmed is no longer in Tally (deleted or cancelled).',
+    confirmed_gone: (p) => {
+      if (!(p.of > 1)) return 'The invoice a person confirmed is no longer in Tally (deleted or cancelled).';
+      if (p.count === p.of) return `The ${p.of} invoices a person confirmed are no longer in Tally (deleted or cancelled).`;
+      return `${p.count} of the ${p.of} invoices a person confirmed ${p.count === 1 ? 'is' : 'are'} no longer in Tally (deleted or cancelled). Pick the right ones again.`;
+    },
     bill_not_in_tally: (p) => `Bill No ${q(p.typed)} is still not in Tally ${p.days} days after ${day(p.since)}.`,
     bill_waiting: (p) => `Bill No ${q(p.typed)} isn't in Tally yet. RAMS waits until ${day(p.until)} before asking a person.`,
     not_invoiced: () => 'No Tally invoice carries this PO number yet.',
@@ -32,7 +37,9 @@ const REASON_TEXT = {
     check_sku: () => 'No SKU on the invoice is on this PO.',
     check_split: (p) => `This PO number is also on ${p.count - 1 === 1 ? 'another invoice' : `${p.count - 1} other invoices`}: ${list(p.others)}.`,
     check_reused: (p) => `The same invoice is linked to ${p.other_pos?.length === 1 ? 'another PO' : 'other POs'}: ${list(p.other_pos)}.`,
-    check_qty: (p) => `The invoice's quantity (${p.invoice_qty}) is more than the PO's (${p.po_qty}).`,
+    check_qty: (p) => (p.invoices > 1
+      ? `The ${p.invoices} invoices' quantity together (${p.invoice_qty}) is more than the PO's (${p.po_qty}).`
+      : `The invoice's quantity (${p.invoice_qty}) is more than the PO's (${p.po_qty}).`),
     check_date: (p) => `The invoice (${day(p.invoice_date)}) is dated before the PO (${day(p.po_date)}).`,
   },
   rtv: {
@@ -41,8 +48,8 @@ const REASON_TEXT = {
     cn_differs: (p) => `The CN No typed in ROMS (${q(p.typed)}) isn't the credit note against the invoice (${p.number}).`,
     cn_not_in_tally: (p) => `CN No ${q(p.typed)} is still not in Tally (since ${day(p.since)}).`,
     cn_waiting: (p) => `CN No ${q(p.typed)} isn't in Tally yet. RAMS waits until ${day(p.until)} before asking a person.`,
-    several_cns: (p) => `${p.count} credit notes settle this PO's invoice${p.rows > 1 ? `, for ${p.rows} RTV rows` : ''} — pick the one for this row.`,
-    no_cn_yet: (p) => `No credit note against invoice ${p.invoice || ''} in Tally yet.`,
+    several_cns: (p) => `${p.count} credit notes settle this PO's invoice${p.invoices > 1 ? 's' : ''}${p.rows > 1 ? `, for ${p.rows} RTV rows` : ''} — pick the one for this row.`,
+    no_cn_yet: (p) => `No credit note against invoice${String(p.invoice || '').includes(', ') ? 's' : ''} ${p.invoice || ''} in Tally yet.`,
     po_not_linked: () => 'The PO has no linked invoice yet, so its credit note can\'t be found.',
     po_needs_review: () => 'The PO\'s invoice needs review first.',
     po_deleted: () => 'The PO is deleted in ROMS.',
@@ -69,6 +76,7 @@ export function reasonText(kind, reason, params = {}) {
 const REASON_LABELS = {
   bill_differs: 'Bill No differs',
   several_invoices: 'Several invoices',
+  bills_listed: 'Several Bill Nos in ROMS',
   ambiguous: 'Number on several invoices',
   bill_only: 'Found by Bill No only',
   rejected_all: 'All suggestions rejected',
@@ -142,14 +150,24 @@ export const CHECK_TEXT = {
   date: { label: 'Date', ok: 'The invoice is dated on or after the PO.', failed: REASON_TEXT.po.check_date },
 };
 
+// The same checks, where they read differently for a PO on several invoices.
+export const CHECK_TEXT_SEVERAL = {
+  ...CHECK_TEXT,
+  split: { ...CHECK_TEXT.split, label: 'Other invoices' },
+  reused: { ...CHECK_TEXT.reused, label: 'Invoices used once', ok: 'No other PO is linked to any of these invoices.' },
+  qty: { ...CHECK_TEXT.qty, ok: 'The invoices\' quantity together is within the PO\'s.' },
+};
+
 // What auto-fill does to the ROMS field.
 export function fillText(fill) {
   if (!fill) return '';
+  const several = linesOf(fill.value).length > 1;
   const field = fill.field === 'bill_no' ? 'Bill No' : 'CN No';
-  if (fill.kind === 'same') return `${field} already ${fill.value}`;
-  if (fill.kind === 'fill') return `${field}: blank → ${fill.value}`;
-  if (fill.kind === 'differs') return `${field}: ${fill.current} → ${fill.value} (only by a person)`;
-  return `${field}: ${fill.current} → ${fill.value}`;
+  const value = `${inLine(fill.value)}${several ? ' (one per line)' : ''}`;
+  if (fill.kind === 'same') return `${field} already ${value}`;
+  if (fill.kind === 'fill') return `${field}: blank → ${value}`;
+  if (fill.kind === 'differs') return `${field}: ${inLine(fill.current)} → ${value} (only by a person)`;
+  return `${field}: ${inLine(fill.current)} → ${value}`;
 }
 
 // The codes worded here, for the parity test.

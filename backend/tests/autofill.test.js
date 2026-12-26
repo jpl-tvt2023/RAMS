@@ -75,6 +75,7 @@ beforeAll(async () => {
     sale('1219', '1219/AF/26-27', ['AFP-4']),
     sale('705', '705/AF/26-27', ['AFP-5']),
     sale('706', '706/AF/26-27', ['AFP-6']),
+    Object.assign(sale('708', '708/AF/26-27', []), { date: '2026-07-09' }), // AFP-1's second invoice, its PO number left off
     voucher('af-cn835', 10, {
       number: 'AF835', type: 'Credit Note', baseType: 'Credit Note', date: '2026-07-20', party: 'AF BLINK COMMERCE', orders: [], inventoryLines: [],
       ledgerLines: [{ ledger: 'AF BLINK COMMERCE', amount: 500, isParty: true, debit: false, bills: [{ name: '706/AF/26-27', type: 'Agst Ref', amount: 500 }] }],
@@ -245,6 +246,100 @@ describe('a value that is not a form of Tally\'s number', () => {
   });
 });
 
+// S417's case: staff typed both numbers on one line, a person links both.
+describe('a PO billed on two invoices', () => {
+  const JOINED = '701/AF/26-27A-708/AF/26-27B';
+  const BILLS = '701/AF/26-27\n708/AF/26-27';
+  const DATES = '2026-07-01\n2026-07-09';
+  const named = (...keys) => ({ vouchers: keys.map((k) => ({ company_id: company.id, voucher_guid: inv[k].guid })) });
+  const pick = (...keys) => matching('post', accountant.token, '/results/po/AF1/pick', named(...keys));
+  const setRoms = async (bill_no, bill_date) => {
+    Object.assign(romsPo('AF1'), { bill_no, bill_date });
+    await matching('post', accountant.token, '/run');
+  };
+  // The suites after this one go on from the mode they found.
+  let was;
+  let mode;
+  beforeEach(async () => {
+    was = { ...romsPo('AF1') };
+    mode = (await api('get', admin.token, '/summary')).body.settings.bill_mode;
+    await setModes({ bill_mode: 'off' });
+  });
+  afterEach(async () => {
+    Object.assign(romsPo('AF1'), was);
+    await matching('post', accountant.token, '/results/po/AF1/undo');
+    await matching('post', accountant.token, '/run');
+    await setModes({ bill_mode: mode });
+  });
+
+  test('Preview asks, Ask first writes both once approved, one per line, and the next match changes nothing', async () => {
+    await setRoms(JOINED, '2026-07-01');
+    const picked = await pick('708', '701');
+    expect(picked.body.fill).toEqual({ field: 'bill_no', current: JOINED, current_date: '2026-07-01', value: BILLS, date: DATES, kind: 'replace' });
+    const item = await itemOf('AF1');
+    expect(item).toMatchObject({ write_kind: 'replace', expected: JOINED, value: BILLS, date: DATES, state: 'to_check' });
+    expect(item.invoices).toEqual([
+      expect.objectContaining({ number: '701/AF/26-27', company: 'HR', narration: expect.any(String), narration_missing: false }),
+      expect.objectContaining({ number: '708/AF/26-27', narration: expect.any(String) }),
+    ]);
+
+    await setModes({ bill_mode: 'preview' });
+    await connectorFill();
+    expect(await itemOf('AF1')).toMatchObject({ state: 'checked', dry: true });
+    expect(romsPo('AF1').bill_no).toBe(JOINED);
+
+    await setModes({ bill_mode: 'approve' });
+    expect((await api('post', accountant.token, '/approve', { kind: 'po', ids: ['AF1'] })).body.approved).toBe(1);
+    expect((await lastAudit('AUTOFILL_APPROVE')).description).toBe('Approved writing 701/AF/26-27, 708/AF/26-27 as the Bill No of PO AF1 in ROMS');
+    await connectorFill();
+    expect(romsPo('AF1')).toMatchObject({ bill_no: BILLS, bill_date: DATES });
+    const sent = roms.autofills.flatMap((b) => b.items).filter((i) => i.po_id === 'AF1').pop();
+    expect(sent).toMatchObject({ target: 'bill', value: BILLS, date: DATES, expected: JOINED });
+    expect(sent.note).not.toContain('\n');
+    expect(await itemOf('AF1')).toBeNull();
+
+    const before = roms.autofills.length;
+    await setModes({ bill_mode: 'auto' });
+    await matching('post', accountant.token, '/run');
+    await connectorFill();
+    expect(roms.autofills.slice(before).flatMap((b) => b.items).map((i) => i.po_id)).not.toContain('AF1');
+    const row = (await matching('get', viewer.token, '/results/po/AF1')).body;
+    expect(row).toMatchObject({ outcome: 'linked', fill: { kind: 'same', value: BILLS }, po: { bill_no: BILLS, bill_date: DATES } });
+    expect(row.invoices).toHaveLength(2);
+  });
+
+  test('Automatic fills a blank Bill No with both; unlinking one then needs an Admin to take it out', async () => {
+    await setRoms(null, null);
+    await pick('701', '708');
+    await setModes({ bill_mode: 'auto' });
+    await connectorFill();
+    expect(romsPo('AF1')).toMatchObject({ bill_no: BILLS, bill_date: DATES });
+
+    await matching('post', accountant.token, '/results/po/AF1/reject', { company_id: company.id, voucher_guid: inv['708'].guid });
+    expect(await itemOf('AF1')).toMatchObject({ write_kind: 'differs', state: 'differs', expected: BILLS, value: '701/AF/26-27', date: '2026-07-01', invoices: [] });
+    await connectorFill();
+    expect(romsPo('AF1').bill_no).toBe(BILLS);
+    expect((await api('post', accountant.token, '/items/po/AF1/overwrite')).status).toBe(403);
+    expect((await api('post', admin.token, '/items/po/AF1/overwrite')).body.result).toBe('written');
+    expect(romsPo('AF1')).toMatchObject({ bill_no: '701/AF/26-27', bill_date: '2026-07-01' });
+    const audit = await lastAudit('AUTOFILL_OVERWRITE');
+    expect(audit.description).toBe('Wrote Tally\'s 701/AF/26-27 over "701/AF/26-27, 708/AF/26-27" on PO AF1 in ROMS');
+  });
+
+  test('ROMS refuses when either number is on another PO, and says which', async () => {
+    await setRoms(null, null);
+    const holder = romsPo('AF4').bill_no;
+    romsPo('AF4').bill_no = '700/AF/26-27\n708/AF/26-27';
+    try {
+      await pick('701', '708');
+      await setModes({ bill_mode: 'auto' });
+      await connectorFill();
+      expect(await itemOf('AF1')).toMatchObject({ state: 'refused', reason: 'Bill no "708/AF/26-27" is already used on PO AF4' });
+      expect(romsPo('AF1').bill_no).toBeNull();
+    } finally { romsPo('AF4').bill_no = holder; }
+  });
+});
+
 describe('who may do what, and what goes wrong', () => {
   test('Viewers see, Accountants approve, only Admin/Owner change the modes by default', async () => {
     expect((await api('get', viewer.token, '/summary')).status).toBe(200);
@@ -320,6 +415,13 @@ describe('the rules, as plain functions', () => {
     expect(wanted('po', fill({ kind: 'same', current: '607/RM/26-27' }), { ...s, bill_date_rule: 'keep' })).toBeNull();
     expect(wanted('po', fill({ kind: 'same', current: '607/RM/26-27', current_date: '2026-07-11' }), s)).toBeNull();
     expect(wanted('po', fill({ kind: 'differs', current: '1819' }), s)).toMatchObject({ kind: 'differs' });
+    // Several bills: a kept date must belong to the same bills.
+    const keep = { ...s, bill_date_rule: 'keep' };
+    const two = (over) => fill({ value: '607/RM/26-27\n608/RM/26-27', date: '2026-07-11\n2026-07-12', ...over });
+    expect(wanted('po', two(), keep)).toMatchObject({ kind: 'replace', date: '2026-07-11\n2026-07-12' });
+    expect(wanted('po', two({ current_date: '2026-07-13\n2026-07-14', current: '608\n607' }), keep).date).toBe('2026-07-11\n2026-07-12');
+    expect(wanted('po', two({ kind: 'same', current: '607/RM/26-27\n608/RM/26-27', current_date: '2026-07-13\n2026-07-14' }), keep)).toBeNull();
+    expect(wanted('po', fill({ kind: 'differs', current: '607/RM/26-27\n608/RM/26-27', current_date: '2026-07-13\n2026-07-14' }), keep).date).toBe('2026-07-11');
     // The CN Date always follows Tally.
     expect(wanted('rtv', fill({ field: 'cn_number', kind: 'same', current: '835', value: '835' }), { ...s, bill_date_rule: 'keep' })).toMatchObject({ kind: 'date', date: '2026-07-11' });
   });
