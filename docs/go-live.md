@@ -137,6 +137,20 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
      - As the Accountant Head, send back an approved line. It is on *To check*, red with the reason, and both head columns say *Not approved*.
      - *With Purchase Head* has no red lines.
 
+15. **Match review: the PO beside its Tally invoice, line by line (2026-12-26, client request). ROMS migration 116, then RAMS migration 027.**
+   - **What changes:**
+     - *RAMS:* clicking a PO shows a table, *As per PO* and *As per Tally*, in place of the plain "PO lines" list. What differs is light red, with a legend. Linking, checks and auto-fill don't change.
+     - *ROMS:* importing a PO also keeps each line's rate and GST %, only to pass them to RAMS. **No ROMS screen, download or history shows them.**
+   - **Both migrations** only add two empty columns (`rate`, `gst_pct`), so the code in use keeps working.
+   - **Order, for each pair** (the test sites first, then production): ROMS 116, deploy ROMS, RAMS 027, deploy RAMS. RAMS before ROMS also works: the PO side just stays blank.
+   - **Only POs imported after the ROMS deploy have rates.** Older ones show "—", with the reason under the table. Importing an old PO's file again fills them, but it also replaces that PO's lines, dates and city.
+   - **Check after:**
+     - Import a Scootsy PO in ROMS: the import and PO pages look as before, with no rate, tax or amount.
+     - In RAMS, *Match now*, then click that PO: its Total row equals the PO file's grand total, and once its invoice is in Tally, the Tally side equals the invoice.
+     - An invoice with both 5% and 18% items: each item has its Tax Amount. If many show "—", the stock items have no HSN in Tally.
+     - **Amazon Now, before relying on it:** compare one linked PO. Its file doesn't say whether *Unit Cost* includes GST; if it does, every Now rate shows light red.
+     - An item Tally bills in *Doz*: the pieces under its Qty are right (12 a dozen). If a dozen in Tally is one pack on the PO, its Qty shows light red.
+
 ## 1. The production database for RAMS (you, then maintainer)
 
 1. **You:** create the Turso database `royalmart-rams` in the `royalmart` org, region `aws-ap-south-1` (Mumbai), and make a token for it.

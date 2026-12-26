@@ -5,6 +5,7 @@ import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import Narration from '../shared/Narration';
+import LineCompare from './LineCompare';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { HistoryButton } from '../shared/HistoryDrawer';
 import { getResult, decide, searchVouchers } from '../../api/matching.api';
@@ -33,7 +34,8 @@ export function OutcomeBadge({ outcome }) {
 // auto-fill", where auto-fill is with the row (fillMode is its field's mode);
 // with "Replace a different value", writing Tally's number over one staff
 // typed. A PO billed on several invoices is linked to all of them by ticking
-// each one.
+// each one. A PO's lines are set beside the invoices' (LineCompare): the ticked
+// ones, else the linked ones.
 export default function MatchDetail({
   target, onClose, onChanged, canReview, fillMode, canOverwrite = false,
 }) {
@@ -141,7 +143,7 @@ export default function MatchDetail({
   );
 
   return (
-    <Modal isOpen={!!target} onClose={onClose} title={title} size="xl">
+    <Modal isOpen={!!target} onClose={onClose} title={title} size={isPo ? '2xl' : 'xl'}>
       {!detail ? (
         <p className="text-sm text-gray-400 py-8 text-center">Loading…</p>
       ) : (
@@ -202,6 +204,8 @@ export default function MatchDetail({
               {fillLine}
             </div>
           )}
+
+          {isPo && <LineCompare lines={detail.lines} ticks={ticks && ticked} linked={linked} candidates={candidates} canTick={canTick} />}
 
           {detail.how?.length > 0 && (
             <div>
@@ -309,14 +313,6 @@ export default function MatchDetail({
             </div>
           )}
 
-          {isPo && detail.lines?.length > 0 && (
-            <details>
-              <summary className="cursor-pointer font-semibold text-gray-900">PO lines ({detail.lines.length})</summary>
-              <ul className="mt-1 text-gray-700">
-                {detail.lines.map((l) => <li key={l.line_no}>{l.item_code || '—'} · SKU {l.sku_code || 'not mapped in ROMS'} · qty {l.qty}</li>)}
-              </ul>
-            </details>
-          )}
           {detail.rtv_rows?.length > 0 && (
             <details>
               <summary className="cursor-pointer font-semibold text-gray-900">RTV rows of this PO ({detail.rtv_rows.length})</summary>

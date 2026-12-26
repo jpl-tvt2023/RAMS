@@ -6,6 +6,7 @@ const {
 } = require('../services/matchSettings');
 const { refreshState } = require('../services/romsRefs');
 const { runMatching, rematch, previewMatching } = require('../matching/run');
+const { itemLines } = require('../matching/itemLines');
 const { loadNarrationRule, narrationOf, narrationLookup } = require('../services/narration');
 const { statesOf } = require('../utils/gstStates');
 const { lastChanges } = require('../services/lastChange');
@@ -192,15 +193,19 @@ async function voucherFacts(vouchers) {
 }
 
 // A result in full, each candidate and linked voucher with its narration and
-// quantity.
+// quantity -- and for a PO its item lines and GST, which Match review sets
+// beside the PO's lines.
 async function fullResult(row) {
   const rule = await loadNarrationRule(db);
   const out = shapeResult(row, { full: true, rule });
   const all = [...out.candidates, ...out.invoices];
-  const [narrationFor, factsOf] = await Promise.all([
+  const [narrationFor, factsOf, linesOf] = await Promise.all([
     narrationLookup(db, all.map((c) => [c.company_id, c.guid]), rule), voucherFacts(all),
+    out.kind === 'po' ? itemLines(db, all) : null,
   ]);
-  const dress = (c) => ({ ...factsOf(c.company_id, c.guid), ...c, ...narrationFor(c.company_id, c.guid) });
+  const dress = (c) => ({
+    ...factsOf(c.company_id, c.guid), ...c, ...narrationFor(c.company_id, c.guid), ...(linesOf ? linesOf(c.company_id, c.guid) : {}),
+  });
   out.candidates = out.candidates.map(dress);
   out.invoices = out.invoices.map(dress);
   return out;
@@ -271,7 +276,7 @@ async function result(req, res, next) {
     const row = await loadResult(req.params.kind, req.params.id);
     const out = await fullResult(row);
     const [lines, rtvRows, links] = await Promise.all([
-      rowsOf('SELECT line_no, item_code, qty, sku_code FROM roms_po_lines WHERE po_id = ? ORDER BY line_no', [row.po_id]),
+      rowsOf('SELECT line_no, item_code, qty, sku_code, rate, gst_pct FROM roms_po_lines WHERE po_id = ? ORDER BY line_no', [row.po_id]),
       rowsOf(`SELECT t.id, t.rtv_no, t.cn_number, t.status, r.outcome, r.reason, r.voucher_number FROM roms_rtv t
                 LEFT JOIN match_results r ON r.target_kind = 'rtv' AND r.target_id = CAST(t.id AS TEXT)
                WHERE t.po_id = ? ORDER BY t.id`, [row.po_id]),
@@ -396,7 +401,8 @@ const undo = (req, res, next) => decide(req, res, next, 'undo');
 
 // GET /api/matching/vouchers?kind=po|rtv&q= -- Tally vouchers to pick from by
 // number or party, when the right one isn't among the candidates. qty: the
-// pieces on it.
+// pieces on it. A sales invoice also carries its item lines and GST, so ticking
+// it sets it beside the PO at once.
 async function searchVouchers(req, res, next) {
   try {
     const kind = KINDS.includes(req.query.kind) ? req.query.kind : 'po';
@@ -410,10 +416,11 @@ async function searchVouchers(req, res, next) {
         ORDER BY v.date DESC LIMIT 20`,
       [kind === 'po' ? 'Sales' : 'Credit Note', MATCH_FROM, `%${q}%`, `%${q}%`],
     );
-    const [rule, factsOf] = await Promise.all([loadNarrationRule(db), voucherFacts(rows)]);
+    const [rule, factsOf, linesOf] = await Promise.all([loadNarrationRule(db), voucherFacts(rows), kind === 'po' ? itemLines(db, rows) : null]);
     res.json({
       rows: rows.map((r) => ({
         ...r, ...narrationOf(rule, r), company_id: Number(r.company_id), total_paise: r.total_paise == null ? null : Number(r.total_paise), qty: factsOf(r.company_id, r.guid).qty,
+        ...(linesOf ? linesOf(r.company_id, r.guid) : {}),
       })),
     });
   } catch (err) { next(err); }

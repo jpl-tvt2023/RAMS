@@ -14,7 +14,7 @@ const TABLES = {
       'bill_date', 'grn_status', 'grn_date', 'grn_qty', 'grn_number', 'discrepancy_qty', 'discrepancy_number',
       'created_at', 'updated_at'],
   },
-  lines: { table: 'roms_po_lines', key: ['po_id', 'line_no'], cols: ['po_id', 'line_no', 'item_code', 'qty', 'sku_code'] },
+  lines: { table: 'roms_po_lines', key: ['po_id', 'line_no'], cols: ['po_id', 'line_no', 'item_code', 'qty', 'sku_code', 'rate', 'gst_pct'] },
   rtv: {
     table: 'roms_rtv',
     key: ['id'],

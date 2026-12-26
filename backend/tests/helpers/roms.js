@@ -111,7 +111,7 @@ const po = (po_id, overrides = {}) => ({
   discrepancy_qty: null, discrepancy_number: null, created_at: '2026-06-28 10:00:00', updated_at: '2026-06-28 10:00:00',
   ...overrides,
 });
-const line = (po_id, line_no, overrides = {}) => ({ po_id, line_no, item_code: null, qty: 10, sku_code: null, ...overrides });
+const line = (po_id, line_no, overrides = {}) => ({ po_id, line_no, item_code: null, qty: 10, sku_code: null, rate: null, gst_pct: null, ...overrides });
 const rtv = (po_id, overrides = {}) => {
   rtvId += 1;
   return {

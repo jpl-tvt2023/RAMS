@@ -33,5 +33,11 @@ export const NO_FILE = {
   row: 'bg-orange-100',
 };
 
+// Match review's line-by-line table: a figure that is not the same on the PO
+// and on the Tally invoice, or an item only one of them has (the user,
+// 2026-12-26: light red and a legend, instead of a flag column). The legend
+// under the table says why (utils/lineCompare.js).
+export const DIFFERS = { className: 'bg-red-100 text-red-900' };
+
 // For a download: the narration, or "(no narration)" when it is missing.
 export const narrationForFile = (r) => r.narration || (r.narration_missing ? '(no narration)' : '');

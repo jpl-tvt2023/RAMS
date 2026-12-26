@@ -46,6 +46,17 @@ describe("RAMS's copy of ROMS", () => {
     const { rows: [b5] } = await db.execute("SELECT bill_no FROM roms_pos WHERE po_id = 'B5'");
     expect(b5.bill_no).toBe('607');
 
+    // What a line costs, from a ROMS that sends it. An older ROMS leaves it
+    // out, which is the same as not knowing: nothing is written.
+    const { lines } = roms.state.data;
+    Object.assign(lines[0], { rate: 73.5, gst_pct: 5 });
+    delete lines[1].rate;
+    delete lines[1].gst_pct;
+    const third = await refreshRoms(db, { roms: quick(roms) });
+    expect(third.counts.lines).toEqual({ rows: 1204, written: 1, deleted: 0 });
+    const { rows: [priced] } = await db.execute({ sql: 'SELECT rate, gst_pct FROM roms_po_lines WHERE po_id = ?', args: [lines[0].po_id] });
+    expect(priced).toMatchObject({ rate: 73.5, gst_pct: 5 });
+
     const state = await refreshState(db);
     expect(state.last_ok_at).toBeTruthy();
     expect(state.last_error).toBeNull();

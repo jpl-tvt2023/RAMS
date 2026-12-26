@@ -103,11 +103,11 @@ RAMS keeps a copy of the books of **MH, HR and WB** from **1 April 2026** (the s
 | Total amount | Invoiced value |
 | Ledger lines (ledger, amount, debit or credit) | Taxable value, GST, and TDS on journals |
 | **Bill-wise details** (New Ref / Agst Ref / On Account, bill name, amount) | **What settled each invoice:** a receipt, credit note or TDS journal entered "Agst Ref" against it. A credit note's Agst Ref also tells RAMS which invoice, and so which order, a return belongs to. |
-| Item lines: stock item, quantity, rate, amount, godown, order no | The product and quantity checks |
+| Item lines: stock item, quantity, unit, rate, amount, godown, order no | The product and quantity checks, and the line-by-line table on *Match review* |
 | **E-invoice:** IRN, Ack No, Ack date, cancelled or not | Shown on *Attachments* next to each invoice and credit note, with the IRN ready to copy. In August, 207 of 211 MH invoices and all 114 credit notes had one |
 | Change counter and unique ID | So an edited voucher replaces the old copy, and a deleted one is noticed |
 
-**What RAMS does not keep:** Tally sends addresses, e-way bill details and the GST breakdown along with each voucher. RAMS discards them.
+**What RAMS does not keep:** Tally sends addresses, e-way bill details and the GST breakdown along with each voucher. RAMS discards them. So it knows an invoice's GST in total, and works out each item's from that (section 7).
 
 ## 6. What RAMS reads from ROMS
 
@@ -118,7 +118,7 @@ ROMS gives RAMS a read-only view. Nothing here is changed by reading it.
 | **Order (PO):** PO number, vendor, marketplace PO no, PO date, status, party, city, dispatch date | To find the Tally invoice for each order |
 | **Bill No and Bill Date** (Builty page) | A second way to find the invoice, and what auto-fill may update |
 | GRN status, date, quantity, discrepancy | To know which orders came back or were short (the RTV page) |
-| **PO lines:** item code, quantity, SKU | The product and quantity checks |
+| **PO lines:** item code, quantity, SKU, and the rate and GST % printed on the PO | The product and quantity checks, and the line-by-line table on *Match review*. ROMS keeps the rate and GST % only to pass them on: no ROMS screen shows them |
 | **RTV rows:** RTV no, status, DN no, **CN No and CN Date** | To find the Tally credit note for each return |
 | Products and marketplace item codes | To turn a marketplace item code into a Royal Mart SKU |
 | **Receipts** (goods booked in against our purchase orders): Incoming No, Bill No, PO, article, billed rate, quantity, unit, warehouse, the day it was entered | Purchase Reports (section 13) |
@@ -151,6 +151,15 @@ For every ROMS order, RAMS looks for the Tally invoice:
 | **Not matched** | Left out on purpose (Flipkart and Amazon stock transfers, for now) |
 
 **A person's decision always wins.** On *Match review*, anyone allowed can confirm a link, pick a different invoice, or reject one. RAMS remembers that, whatever the rules say later.
+
+**The PO beside its invoice, line by line.** Clicking a PO on *Match review* shows one table: **As per PO** (qty, rate, tax amount, total) and **As per Tally** (description of goods, qty, rate, tax amount, per, total). Rate is before tax, and Total includes it.
+- **Light red** marks what differs, on both sides, and the lines under the table say why. An item on only one side has its whole row in light red.
+- **What counts as the same:** an equal quantity, a rate within 5 paise a piece, and a tax or total within ₹1 plus what that rate difference adds up to. An item billed in dozens is compared as 12 pieces a dozen.
+- **It shows, and decides nothing.** The checks above still decide what is linked.
+- **Which invoice:** the ticked ones, else the linked ones, else the only one found. Several are added together.
+- **A dash (—) means RAMS doesn't know, and it is never red:**
+  - *PO side:* the PO was imported before ROMS kept rates, or typed in by hand. An Amazon Now PO prints no GST rate, so it shows its rate only.
+  - *Tally side:* RAMS has the GST of the whole invoice. If one GST rate explains it, every item gets that rate. If the invoice mixes 5% and 18%, RAMS gives each HSN code one of the two, but only when a single combination adds up to Tally's GST. Otherwise the items stay blank, and the last row still shows the invoice's own GST and total.
 
 **A PO billed on two or more invoices** is linked to all of them by a person: open the PO on *Match review*, tick each invoice, and click **Use these 2 invoices**. RAMS never does this by itself.
 - **Before you confirm**, RAMS shows the invoices' total and their quantity together, next to the quantity on the PO. More than the PO usually means one invoice replaced another (credited in full and billed again), so only the one that stands should be linked. RAMS warns, and the decision is yours.

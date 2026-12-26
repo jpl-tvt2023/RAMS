@@ -15,8 +15,9 @@
 //   not_matched  out of scope (vendor setting, RTV row ROMS can't fill)
 // and, when linked, what auto-fill writes into ROMS (matching/autofill.js).
 const {
-  DocIndex, exactKey, normKey, compactKey, splitRefs, serialOf, withoutLabel, howTyped,
+  DocIndex, exactKey, splitRefs, serialOf, withoutLabel, howTyped,
 } = require('./docno');
+const { skuResolver } = require('./skus');
 const { linesOf, joinedForm } = require('./bills');
 
 const STRENGTHS = ['exact', 'normalised', 'compact'];
@@ -127,30 +128,7 @@ function matchAll(input) {
     return null;
   };
 
-  // SKU per stock item: its name or an alias is a SKU, else it carries a
-  // marketplace code ROMS maps to exactly one SKU ('... ITEM CODE-10192283').
-  const skuExact = new Map(products.filter((p) => p.sku_code).map((p) => [exactKey(p.sku_code), p.sku_code]));
-  const skuNorm = new Map(products.filter((p) => p.sku_code).map((p) => [normKey(p.sku_code), p.sku_code]));
-  const skuByCode = new Map();
-  for (const vc of vendorCodes) {
-    const k = compactKey(vc.vendor_item_code);
-    if (k.length < 4 || !vc.sku_code) continue;
-    skuByCode.set(k, skuByCode.has(k) && skuByCode.get(k) !== vc.sku_code ? null : vc.sku_code);
-  }
-  const skuInName = (name) => {
-    const found = new Set(exactKey(name).split(/[^A-Z0-9]+/).map((t) => skuByCode.get(t)).filter(Boolean));
-    return found.size === 1 ? [...found][0] : null;
-  };
-  const itemSku = new Map();
-  for (const it of stockItems) {
-    const names = [it.name, ...(it.aliases || [])];
-    const sku = names.map((n) => skuExact.get(exactKey(n))).find(Boolean)
-      || names.map((n) => skuNorm.get(normKey(n))).find(Boolean)
-      || names.map(skuInName).find(Boolean)
-      || null;
-    if (sku) itemSku.set(`${it.company_id}|${exactKey(it.name)}`, sku);
-  }
-  const skuOf = (companyId, item) => itemSku.get(`${companyId}|${exactKey(item)}`) || null;
+  const skuOf = skuResolver({ products, vendorCodes, stockItems });
 
   // ------------------------------------------------------------ ROMS side
   const posById = new Map(pos.map((p) => [p.po_id, p]));

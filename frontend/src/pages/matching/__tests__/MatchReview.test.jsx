@@ -102,6 +102,92 @@ describe('Match review', () => {
     await waitFor(() => expect(api.getMatchingSummary).toHaveBeenCalledTimes(2));
   });
 
+  describe('a PO beside its Tally invoice, line by line', () => {
+    const tallyLine = (item, sku_code, qty, rupees, gst_pct, unit = 'Pcs') => ({
+      item, sku_code, qty, unit, rate: rupees, amount_paise: Math.round(qty * rupees * 100), gst_pct, tax_paise: gst_pct == null ? null : Math.round(qty * rupees * gst_pct),
+    });
+    const LINES = [
+      { line_no: 1, item_code: '54336', sku_code: 'FBLSK001', qty: 210, rate: 73.5, gst_pct: 5 },
+      { line_no: 2, item_code: '48090', sku_code: 'FLGBLUBLSK003', qty: 20, rate: 100, gst_pct: 18 },
+      { line_no: 3, item_code: '70001', sku_code: 'HNKWHT001', qty: 5, rate: 10, gst_pct: 5 },
+    ];
+    const INVOICE = {
+      company_id: 1, company: 'MH', guid: 'g-1497', number: '1497/RM/26-27', date: '2026-12-20', party: 'SCOOTSY', via: ['order_no'],
+      gst_paise: 109500, total_paise: 1889500,
+      lines: [tallyLine('FBLSK SOCKS ITEM CODE-54336', 'FBLSK001', 200, 73.5, 5), tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 100, 18), tallyLine('EXTRA ITEM', null, 10, 14, 0)],
+    };
+    const LINKED = {
+      ...DETAIL, id: 'S800', po_id: 'S800', outcome: 'linked', reason: null, params: {}, company_id: 1, company: 'MH',
+      voucher_guid: INVOICE.guid, voucher_number: INVOICE.number, voucher_date: INVOICE.date, invoices: [INVOICE], candidates: [INVOICE], lines: LINES,
+    };
+    const open = async (detail, auth = { user: ACCOUNTANT }) => {
+      api.listResults.mockResolvedValue({ rows: [detail], total: 1, page: 1, page_size: 25 });
+      api.getResult.mockResolvedValue(detail);
+      renderWithProviders(<MatchReview />, auth);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: detail.id }));
+      return { user, table: await screen.findByRole('region', { name: 'PO and Tally, line by line' }) };
+    };
+    const rowOf = (table, text) => within(table).getByText(text).closest('tr');
+    const red = (row) => [...row.querySelectorAll('td')].filter((td) => td.className.includes('bg-red-100')).map((td) => td.firstChild.textContent);
+    const legend = (table) => within(table).getByRole('note', { name: 'Why cells are light red' });
+
+    test('the two sides under their own headings, with what differs in light red and a legend that says why', async () => {
+      const { table } = await open(LINKED);
+      expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+        'As per PO', 'As per Tally', 'PO lines (3)', 'Qty', 'Rate', 'Tax Amount', 'Total', 'Description of goods', 'Qty', 'Rate', 'Tax Amount', 'Per', 'Total',
+      ]);
+      expect(within(table).getByText('Compared with 1497/RM/26-27.')).toBeInTheDocument();
+      // 10 pieces short: both sides' qty, tax and total are red, the equal rates are not.
+      const short = rowOf(table, 'FBLSK001');
+      expect(red(short)).toEqual(['210', '₹771.75', '₹16,206.75', '200', '₹735.00', '₹15,435.00']);
+      expect(within(short).getAllByTitle('The invoice bills less than the PO')).toHaveLength(2);
+      expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual([]);
+      // On one side only: the whole row.
+      expect(rowOf(table, 'HNKWHT001')).toHaveClass('bg-red-100');
+      expect(rowOf(table, 'HNKWHT001')).toHaveTextContent('Not on the invoice');
+      expect(rowOf(table, 'EXTRA ITEM')).toHaveTextContent('Not on the PO');
+      expect([...legend(table).querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+        'On the PO, not on the invoice (1 line)', 'On the invoice, not on the PO (1 line)', 'Qty: the invoice bills less than the PO (1 line)',
+        'Tax Amount or Total: differs because the qty, rate or GST does (1 line)',
+      ]);
+      expect(within(table).getAllByText('Total').at(-1).closest('tr')).toHaveTextContent('Total235₹1,134.25₹18,619.25Total230₹1,095.00₹18,895.00');
+    });
+
+    test('a PO without rates shows them blank, never red, and says why', async () => {
+      const { table } = await open({ ...LINKED, lines: LINES.slice(1, 2).map((l) => ({ ...l, rate: null, gst_pct: null })), invoices: [{ ...INVOICE, lines: INVOICE.lines.slice(1, 2), gst_paise: 36000, total_paise: 236000 }] });
+      const row = rowOf(table, 'FLGBLUBLSK003');
+      expect(within(row).getAllByText('—')).toHaveLength(3);
+      expect(red(row)).toEqual([]);
+      expect(legend(table)).toHaveTextContent('Nothing is light red: whatever can be compared is the same on both sides.');
+      expect(legend(table)).toHaveTextContent('it was imported before ROMS kept rates, or typed in by hand');
+    });
+
+    test('with several invoices found, the Tally side waits for a tick, then follows it', async () => {
+      const other = { ...INVOICE, guid: 'g-1500', number: '1500/RM/26-27', lines: [tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 101, 18)], gst_paise: 36360, total_paise: 238360 };
+      const { user, table } = await open({ ...LINKED, outcome: 'review', reason: 'several_invoices', params: { count: 2 }, voucher_guid: null, voucher_number: null, invoices: [], candidates: [INVOICE, other] });
+      expect(within(table).getByText('RAMS found more than one invoice. Tick one below to compare it with the PO.')).toBeInTheDocument();
+      expect(table.querySelectorAll('.bg-red-100')).toHaveLength(0);
+      await user.click(screen.getByRole('checkbox', { name: 'Tick 1500/RM/26-27' }));
+      expect(within(table).getByText('Compared with the ticked invoice, 1500/RM/26-27.')).toBeInTheDocument();
+      expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual(['₹100.00', '₹360.00', '₹2,360.00', '₹101.00', '₹363.60', '₹2,383.60']);
+      await user.click(screen.getByRole('checkbox', { name: 'Tick 1497/RM/26-27' }));
+      expect(within(table).getByText('Compared with the ticked invoices, added together: 1497/RM/26-27 and 1500/RM/26-27.')).toBeInTheDocument();
+      expect(legend(table)).toHaveTextContent('Qty: the invoices together bill more than the PO (1 line)');
+    });
+
+    test('an RTV row has no such table', async () => {
+      const row = { ...LINKED, kind: 'rtv', id: 9001, rtv: { rtv_no: 'RTV-9', cn_number: null }, lines: [] };
+      api.listResults.mockResolvedValue({ rows: [row], total: 1, page: 1, page_size: 25 });
+      api.getResult.mockResolvedValue(row);
+      renderWithProviders(<MatchReview />, { user: ACCOUNTANT });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: /RTV-9|9001/ }));
+      await screen.findByText(/Tally credit notes RAMS considered/);
+      expect(screen.queryByRole('region', { name: 'PO and Tally, line by line' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('a PO billed on two invoices', () => {
     const A = { company_id: 1, company: 'MH', guid: 'g-1497', number: '1497/RM/26-27', date: '2026-10-12', party: 'CLOUDSTORE', total_paise: 12866710, qty: 60, via: ['order_no'] };
     const B = { company_id: 1, company: 'MH', guid: 'g-1576', number: '1576/RM/26-27', date: '2026-10-19', party: 'CLOUDSTORE', total_paise: 19510163, qty: 90, via: ['order_no'] };

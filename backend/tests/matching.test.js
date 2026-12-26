@@ -51,7 +51,7 @@ function romsData() {
     po('MT5', { vendor: 'Flipkart', vendor_po_id: 'MTP-5' }), // stock transfer
     po('MT6', { vendor_po_id: 'MTP-6', grn_status: 'Returned to Vendor' }), // with a credit note
   ];
-  data.lines = data.pos.map((p) => line(p.po_id, 1, { item_code: '10192283', sku_code: 'WB003' }));
+  data.lines = data.pos.map((p) => line(p.po_id, 1, { item_code: '10192283', sku_code: 'WB003', ...(p.po_id === 'MT1' ? { rate: 99.5, gst_pct: 18 } : {}) }));
   data.rtv = [rtv('MT6', { id: 9001, rtv_no: 'MT-RTV-1' })];
   return data;
 }
@@ -128,6 +128,20 @@ describe('running a match', () => {
     expect(detail).toHaveProperty('narration_missing');
     expect(detail.lines).toEqual([expect.objectContaining({ item_code: '10192283', sku_code: 'WB003' })]);
     expect(detail.rtv_rows).toEqual([expect.objectContaining({ rtv_no: expect.any(String) })].slice(0, detail.rtv_rows.length));
+  });
+
+  test('a PO comes with what each line costs, and each invoice with its item lines', async () => {
+    const mt1 = await resultOf(viewer.token, 'po', 'MT1');
+    expect(mt1.lines).toEqual([{ line_no: 1, item_code: '10192283', sku_code: 'WB003', qty: 10, rate: 99.5, gst_pct: 18 }]);
+    // This voucher has no tax ledger, though its total is above the goods: GST unknown.
+    const item = { item: 'MT BOTTLE ITEM CODE-10192283', sku_code: 'WB003', qty: 10, unit: 'Pcs', rate: 100, amount_paise: 100000, gst_pct: null, tax_paise: null };
+    expect(mt1.invoices).toEqual([expect.objectContaining({ number: '601/MT/26-27', gst_paise: null, lines: [item] })]);
+    expect(mt1.candidates[0].lines).toEqual([item]);
+    // ROMS holds no rate for a PO imported before it kept them.
+    expect((await resultOf(viewer.token, 'po', 'MT2')).lines).toEqual([expect.objectContaining({ rate: null, gst_pct: null })]);
+    // An invoice found by search can be ticked, so it has them too; a credit note's popup shows no such table.
+    expect((await get(viewer.token, '/vouchers?kind=po&q=MT1819')).body.rows[0].lines).toEqual([item]);
+    expect((await resultOf(viewer.token, 'rtv', 9001)).invoices[0]).not.toHaveProperty('lines');
   });
 
   test('lists filter by status, reason, vendor and a search', async () => {
