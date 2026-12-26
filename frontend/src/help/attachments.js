@@ -1,21 +1,21 @@
 // Help: Attachments (the page at /reports/attachments) -- each month's invoices,
-// payments, receipts, debit and credit notes as Tally's registers show them, with each
-// voucher's document (PDF, photo or email) and narration.
+// payments, receipts, debit and credit notes and journals as Tally's registers show
+// them, with each voucher's document (PDF, photo or email; not on journals) and narration.
 export const attachmentsHelp = {
   id: 'attachments',
   path: '/reports/attachments',
   area: 'Tally Reports',
   title: 'Attachments',
   who: 'Seeing it, and viewing and downloading files: "See Attachments". Adding and removing files: "Attach files" (the same as on Party Statements). Admin and Owner always can. Accountants can see and attach files by default, and Viewers can see.',
-  summary: 'A company’s vouchers in a financial year, the way Tally’s registers show them: Invoice (Sales), Payments, Receipts, Debit Note and Credit Note, month by month. For each month: how many vouchers, how many need attention — no file, or no narration where one is needed — and the Debit or Credit. Click a month to see its vouchers, each with its ledger, city, amount, e-invoice number, files, narration, and who last changed it in RAMS. Every figure comes from Tally; RAMS never writes anything into Tally.',
+  summary: 'A company’s vouchers in a financial year, the way Tally’s registers show them: Invoice (Sales), Payments, Receipts, Debit Note, Credit Note and Journal, month by month. For each month: how many vouchers, how many need attention — no file, or no narration where one is needed — and the Debit or Credit. Click a month to see its vouchers, each with its ledger, city, amount, e-invoice number, files, narration, and who last changed it in RAMS. Journals take no files here. Every figure comes from Tally; RAMS never writes anything into Tally.',
   flows: [
     {
       title: 'Read a month like Tally’s register',
       steps: [
         'Tally Reports → Attachments. It opens on the default company (the star on Admin → Tally companies) and this financial year, on the Invoice tab.',
-        'Pick a tab: Invoice (Tally’s Sales), Payments (money paid out), Receipts (money received), Debit Note (Tally’s debit notes) or Credit Note (Tally’s credit notes). The number next to each is its vouchers this year.',
+        'Pick a tab: Invoice (Tally’s Sales), Payments (money paid out), Receipts (money received), Debit Note (Tally’s debit notes), Credit Note (Tally’s credit notes) or Journal (Tally’s journal vouchers, such as TDS and marketplace deductions). The number next to each is its vouchers this year.',
         'Each row is a month, April to March, as in Tally’s register: the vouchers, how many need attention, and the Debit or Credit.',
-        'Invoices, receipts and debit notes are on the Credit side, payments and credit notes on the Debit side, as Tally shows them.',
+        'Invoices, receipts and debit notes are on the Credit side, payments and credit notes on the Debit side, as Tally shows them. A journal always balances, so its amount is on both sides.',
         'Grand Total at the bottom adds up the year.',
       ],
     },
@@ -26,6 +26,7 @@ export const attachmentsHelp = {
         'Each row shows the number and date, the ledger, the city, the amount, the e-invoice’s Ack No, the files, whether there is a narration, and the last change made in RAMS.',
         'On Payments, Ledger is who was paid (the ledger the payment debits), not the bank or cash it was paid from. “+1 more” means it paid several; hover over it to see them all.',
         'On Receipts, Ledger is who paid (the ledger the receipt credits), even when Tally’s party is the bank it was paid into. A receipt that settles several bills, or several of one customer’s ledgers, shows “+1 more” the same way.',
+        'On Journal there are two ledger columns: Debit ledger (what the journal debits) and Credit ledger (what it credits). “+1 more” means there are several on that side; hover over it to see them all. The amount is the journal’s total, the same on both sides.',
         'Type in the search box to find a number, ledger, city or Ack No. Download Excel saves what is listed, as a spreadsheet with real numbers.',
         'Click “All months” to go back.',
       ],
@@ -37,6 +38,7 @@ export const attachmentsHelp = {
         'Or, in a month, tick “Needs attention only”.',
         'An orange row has no file: add its document (below). A yellow “No narration” means Tally has no narration on it: ask the accountant to add one in Tally, and it clears after the next sync.',
         'When both are done the voucher drops off “Needs attention only”, and the month’s count goes down.',
+        'A journal needs no file here, so it is never orange: only a missing narration counts on the Journal tab.',
       ],
     },
     {
@@ -98,14 +100,15 @@ export const attachmentsHelp = {
   ],
   faq: [
     { q: 'Where did the Audit Log column go?', a: 'It is now called Last updated by, the same as on every other screen. It still shows who last added or removed a file on the voucher, and when.' },
-    { q: 'What does “needs attention” mean?', a: 'The voucher has no file attached, or it has no narration while the narration check asks for one. The narration check (which voucher types, and from which date) is set by an Admin on Admin → Tally companies.' },
+    { q: 'What does “needs attention” mean?', a: 'The voucher has no file attached, or it has no narration while the narration check asks for one. Journals need no file, so on the Journal tab it means only a missing narration. The narration check (which voucher types, and from which date) is set by an Admin on Admin → Tally companies.' },
     { q: 'Why aren’t April and May vouchers yellow when they have no narration?', a: 'The narration check starts on the date an Admin set on Admin → Tally companies (8 June 2026 to begin with). Vouchers before it are never flagged for a narration. Move the date to 1 April to check the whole year.' },
     { q: 'Why does Payments show a different ledger from Tally’s party?', a: 'In Tally a payment’s party is often the bank or cash it was paid from. Attachments shows who was paid — the ledger the payment debits — since that is whose bill or receipt belongs on it.' },
     { q: 'Why does a receipt’s amount differ from the amount on Tally’s party line?', a: 'A receipt that settles several bills is split over several lines in Tally. Attachments shows the whole amount received — what went into the bank or cash — not just one line of it.' },
+    { q: 'Why can’t I attach a file on the Journal tab?', a: 'Journals need no document on Attachments, so the tab has no Files column, no Upload and no tick boxes. A file that belongs on a party’s journal, such as a TDS certificate, can be added on that party’s statement (Party Statements).' },
     { q: 'Where does the City come from?', a: 'From the ledger’s address in Tally when its City is filled in. Until then, from the ROMS PO the invoice is linked to, or the party’s latest ROMS PO (it then says “from ROMS”). Fill in City on the ledger’s address in Tally and it shows everywhere after the next sync. Hover over a city to see where it came from and the PIN code.' },
     { q: 'Why is a marketplace’s DN on the Credit Note tab here, but in the DN column on Party Statements?', a: 'Attachments follows Tally’s own voucher types: a marketplace’s DN is booked in Tally as a Credit Note, so it is on the Credit Note tab. The Debit Note tab lists Tally’s Debit Notes (our returns to suppliers). Party Statements reads the DN number in the narration to put it in its DN column.' },
     { q: 'Are these the same files as on Party Statements and Bills Receivable?', a: 'Yes. A file sits on the Tally voucher, so one added here shows on Party Statements and Bills Receivable too, and the other way round.' },
-    { q: 'Why are some vouchers missing?', a: 'Cancelled and optional vouchers aren’t listed, nor ones deleted in Tally. Journals, purchases and contras have no tab here.' },
+    { q: 'Why are some vouchers missing?', a: 'Cancelled and optional vouchers aren’t listed, nor ones deleted in Tally. Purchases and contras have no tab here, nor do stock journals.' },
     { q: 'Why does a month say “Not in RAMS”?', a: 'RAMS holds Tally from 1 April 2026. Months before that aren’t in its copy.' },
     { q: 'What does “Not read yet” mean in E-Invoice?', a: 'That voucher came into RAMS before the Connector read e-invoices. Once the Connector (0.8.0 or later) has loaded all of Tally into RAMS again, every voucher shows its Ack No, or a dash when it has none.' },
     { q: 'One bill covers several vouchers. Do I upload it on each?', a: 'No. Tick the vouchers in the month, then “Upload one file for all” on the bar. It goes on each of them and is stored once. A voucher it can’t go on (it already has that file, or it already has 10 files) is skipped and named in a message.' },

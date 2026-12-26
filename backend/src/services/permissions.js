@@ -71,7 +71,7 @@ const CATALOG = [
   },
   {
     key: 'attachments.view', area: 'Attachments', label: 'See Attachments',
-    description: 'Tally Reports → Attachments: each month\'s invoices, payments, debit and credit notes, with their files, e-invoice and narration',
+    description: 'Tally Reports → Attachments: each month\'s invoices, payments, receipts, debit and credit notes, with their files, e-invoice and narration, and journals',
   },
   {
     key: 'purchases.view', area: 'Purchase Reports', label: 'See Purchase Reports',

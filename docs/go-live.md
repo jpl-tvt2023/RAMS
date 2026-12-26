@@ -151,6 +151,25 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
      - **Amazon Now, before relying on it:** compare one linked PO. Its file doesn't say whether *Unit Cost* includes GST; if it does, every Now rate shows light red.
      - An item Tally bills in *Doz*: the pieces under its Qty are right (12 a dozen). If a dozen in Tally is one pack on the PO, its Qty shows light red.
 
+16. **Attachments: a Journal tab (2026-12-26, client request). No migration, no Connector change, no resync.**
+   - **What changes:** *Attachments* has a sixth tab, *Journal*, after *Credit Note*. It lists Tally's journal vouchers by month, with the ledgers each one debits and credits. The Connector has always sent every voucher type, so journals should already be in RAMS: the first check below confirms it.
+   - **No files on this tab** (the client's choice): no Files column, Upload, camera or ticks, and no orange rows. Only a missing narration counts as *Needs attention*. Files on a party's journals stay on *Party Statements*, as before.
+   - **Order:** it goes out in the same PR as item 17, so follow the order there (its migration comes first).
+   - **Check after:**
+     - On MH, one month's vouchers on *Journal* equal Tally's Journal Register for that month, leaving out cancelled and optional ones.
+     - Three or four journals, one of them TDS: the debit ledgers, credit ledgers and amount equal Tally's.
+     - The other five tabs still have their files, and their counts and amounts haven't changed.
+     - If many journals have no narration and that isn't wanted, an Admin takes *Journal* out of the *Narration check* (Admin → Tally companies).
+17. **Purchase Reports: Bill No and Challan No in their own columns, and Comments (2026-12-26, client request). Migration 028, no ROMS change.** In the same PR as the Journal tab (item 16).
+   - **Columns:** *Warehouse* shows *Bill No*, and *Stitching* shows *Bill No* and *Challan No*. The download and the bill window follow. Only the display changed, so no line is marked as changed in ROMS because of it.
+   - **Comments:** a new column on both pages. Anyone with *Bill check*, *Approve as Purchase Head* or *Approve as Accountant Head* can add one at any stage; everyone who sees the page can read them. There is no new permission to set.
+   - **Migration 028** adds one empty table, `purchase_comments`, and changes nothing that is there.
+   - **Order:** run 028 on both databases, deploy test and check, then merge the PR. **Don't deploy first:** without the table, both Purchase Reports pages fail to load. The code in use now doesn't need it, so running it early is safe.
+   - **Check after:**
+     - On *Stitching*, two or three receipts and challans show the same Bill No or Challan No as ROMS.
+     - Add a comment on a line, click *Refresh from ROMS*, and it is still there.
+     - An approved line takes a comment and stays *Approved*. A Viewer sees it and has no *Add comment*.
+
 ## 1. The production database for RAMS (you, then maintainer)
 
 1. **You:** create the Turso database `royalmart-rams` in the `royalmart` org, region `aws-ap-south-1` (Mumbai), and make a token for it.

@@ -8,9 +8,11 @@ import * as attachments from '../../../api/attachments.api';
 import * as audit from '../../../api/audit.api';
 import * as filesApi from '../../../api/files.api';
 import { NO_FILE } from '../../../utils/highlights';
+import { downloadTable } from '../../../utils/download';
 
 vi.mock('../../../api/attachments.api', () => ({ getAttachmentMonths: vi.fn(), getAttachmentVouchers: vi.fn() }));
 vi.mock('../../../api/files.api', () => ({ uploadFile: vi.fn(), fetchFile: vi.fn(), deleteFile: vi.fn() }));
+vi.mock('../../../utils/download', () => ({ downloadTable: vi.fn() }));
 vi.mock('../../../api/audit.api', () => ({ getEntityHistory: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 
@@ -25,12 +27,12 @@ const tabOf = (key, label, base_type, side, filled) => {
   const months = MONTHS_OF_FY.map((m) => {
     const f = filled[m] || {};
     return {
-      ...empty(m), ...f, debit_paise: side === 'debit' ? (f.amount || 0) : 0, credit_paise: side === 'credit' ? (f.amount || 0) : 0,
+      ...empty(m), ...f, debit_paise: side === 'credit' ? 0 : (f.amount || 0), credit_paise: side === 'debit' ? 0 : (f.amount || 0),
     };
   });
   const sum = (k) => months.reduce((a, m) => a + (m[k] || 0), 0);
   return {
-    key, label, base_type, side, einvoice: !['payment', 'receipt'].includes(key), number_label: { invoice: 'Invoice no', payment: 'Voucher no', receipt: 'Voucher no', dn: 'Debit Note no', cn: 'Credit Note no' }[key], months,
+    key, label, base_type, side, einvoice: !['payment', 'receipt', 'journal'].includes(key), files: key !== 'journal', number_label: { invoice: 'Invoice no', payment: 'Voucher no', receipt: 'Voucher no', dn: 'Debit Note no', cn: 'Credit Note no', journal: 'Journal no' }[key], months,
     totals: {
       vouchers: sum('vouchers'), needs_attention: sum('needs_attention'), no_narration: sum('no_narration'), no_file: sum('no_file'), debit_paise: sum('debit_paise'), credit_paise: sum('credit_paise'),
     },
@@ -57,6 +59,7 @@ const MONTHS = {
     tabOf('receipt', 'Receipts', 'Receipt', 'credit', { '2026-07': { vouchers: 1, amount: 4148439, needs_attention: 1, no_file: 1 } }),
     tabOf('dn', 'Debit Note', 'Debit Note', 'credit', {}),
     tabOf('cn', 'Credit Note', 'Credit Note', 'debit', {}),
+    tabOf('journal', 'Journal', 'Journal', 'both', { '2026-07': { vouchers: 2, amount: 8625000, needs_attention: 1, no_narration: 1 } }),
   ],
 };
 const row = (over) => ({
@@ -106,6 +109,18 @@ const RECEIPTS = {
   })],
 };
 
+const JOURNALS = {
+  ...JULY, tab: 'journal', counts: { all: 2, needs_attention: 1 }, totals: { vouchers: 2, amount_paise: 8625000 }, einvoice_unread: 0, total: 2,
+  rows: [
+    row({
+      id: 41, guid: 'j1', number: '1423', date: '2026-07-10', voucher_type: 'Journal', amount_paise: 125000, party: 'ZEPTO (PUNE)', ledger: 'ZEPTO (PUNE)', ledgers: ['TDS Receivable', 'ZEPTO (PUNE)'], debit_ledgers: ['TDS Receivable'], credit_ledgers: ['ZEPTO (PUNE)'], city: 'Pune', city_from: 'party_po', narration: 'TDS 194Q',
+    }),
+    row({
+      id: 42, guid: 'j2', number: '1424', date: '2026-07-11', voucher_type: 'Journal', amount_paise: 8500000, party: null, ledger: 'Salary', ledgers: ['Salary', 'Salary Payable', 'PF Payable'], debit_ledgers: ['Salary'], credit_ledgers: ['Salary Payable', 'PF Payable'], narration_missing: true, needs_attention: true,
+    }),
+  ],
+};
+
 const monthRow = (name) => screen.getByRole('button', { name }).closest('tr');
 async function openJuly(user) {
   await user.click(await screen.findByRole('button', { name: 'July 2026' }));
@@ -117,7 +132,7 @@ describe('Attachments', () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     attachments.getAttachmentMonths.mockResolvedValue(MONTHS);
-    attachments.getAttachmentVouchers.mockImplementation(async (p) => ({ payment: PAYMENTS, receipt: RECEIPTS }[p.tab] || JULY));
+    attachments.getAttachmentVouchers.mockImplementation(async (p) => ({ payment: PAYMENTS, receipt: RECEIPTS, journal: JOURNALS }[p.tab] || JULY));
     audit.getEntityHistory.mockResolvedValue([]);
   });
 
@@ -214,6 +229,48 @@ describe('Attachments', () => {
     expect(within(list).getByText('Cloud Kart CHCPO')).toBeInTheDocument();
     expect(within(list).getByText('+1 more')).toHaveAttribute('title', 'Cloud Kart CHCPO\nCloudkart CHMPO');
     expect(within(list).queryByText('HDFC BANK - 8412')).not.toBeInTheDocument();
+  });
+
+  // Journals (the user, 2026-12-26): both sides' ledgers, and no attachments.
+  test('Journal is the last tab: debit and credit ledgers, the amount on both sides, and nothing about files', async () => {
+    renderWithProviders(<Attachments />, { user: ACCOUNTANT }); // may attach files elsewhere
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'July 2026' });
+    expect(screen.getAllByRole('tab').map((t) => t.textContent.replace(/\s*\(.*/, ''))).toEqual(['Invoice', 'Payments', 'Receipts', 'Debit Note', 'Credit Note', 'Journal']);
+    await user.click(screen.getByRole('tab', { name: /Journal/ }));
+    expect(within(monthRow('July 2026')).getAllByText('₹86,250.00')).toHaveLength(2); // Debit and Credit
+    expect(within(monthRow('July 2026')).getByRole('button', { name: '1 in July 2026 need attention' })).toHaveTextContent(/^11 no narration$/);
+
+    const list = await openJuly(user);
+    expect(attachments.getAttachmentVouchers).toHaveBeenCalledWith(expect.objectContaining({ tab: 'journal', month: '2026-07' }));
+    expect(within(list).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Journal no', 'Debit ledger', 'Credit ledger', 'City', 'Amount', 'Narration', 'Last updated by']);
+    const [j1, j2] = within(list).getAllByRole('row').slice(1);
+    expect(within(j1).getAllByRole('cell').slice(1, 3).map((c) => c.textContent)).toEqual(['TDS Receivable', 'ZEPTO (PUNE)']);
+    expect(within(j2).getAllByRole('cell').slice(1, 3).map((c) => c.textContent)).toEqual(['Salary', 'Salary Payable+1 more']);
+    expect(within(j2).getByText('+1 more')).toHaveAttribute('title', 'Salary Payable\nPF Payable');
+    expect(within(j2).getByText('No narration')).toBeInTheDocument();
+    [j1, j2].forEach((r) => expect(r).not.toHaveClass(NO_FILE.row));
+    expect(within(list).queryByText('No file')).not.toBeInTheDocument(); // nor in the legend
+    expect(within(list).queryByRole('button', { name: /Add a file|Take a photo/ })).not.toBeInTheDocument();
+    expect(within(list).getAllByRole('checkbox')).toHaveLength(1); // "Needs attention only", no ticks
+
+    // Search finds a ledger on either side.
+    await user.type(screen.getByLabelText('Search'), 'pf payable{Enter}');
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(2));
+    expect(within(list).getByText('1424')).toBeInTheDocument();
+  });
+
+  test('the Journal download has both ledger columns and no Files', async () => {
+    renderWithProviders(<Attachments />, { user: VIEWER });
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'July 2026' });
+    await user.click(screen.getByRole('tab', { name: /Journal/ }));
+    await openJuly(user);
+    await user.click(await screen.findByRole('button', { name: /Download Excel/ }));
+    const [name, columns, rows] = downloadTable.mock.calls[0];
+    expect(name).toBe('rams-attachments-journal-2026-07');
+    expect(columns.map(([label]) => label)).toEqual(['Journal no', 'Date', 'Type', 'Debit ledger', 'Credit ledger', 'City', 'PIN', 'Amount', 'Narration', 'Last updated by', 'Last updated at']);
+    expect(columns.slice(3, 5).map(([, get]) => get(rows[1]))).toEqual(['Salary', 'Salary Payable; PF Payable']);
   });
 
   test('an Accountant adds the file on an orange row', async () => {

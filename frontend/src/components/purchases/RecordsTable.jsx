@@ -1,5 +1,5 @@
 import {
-  CircleAlert, Eye, Paperclip, Undo2,
+  CircleAlert, Eye, MessageSquare, Paperclip, Undo2,
 } from 'lucide-react';
 import { ReportTable, td, num } from '../reports/ReportFrame';
 import Button from '../ui/Button';
@@ -9,9 +9,36 @@ import { HistoryButton } from '../shared/HistoryDrawer';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import {
   rowFill, numText, receivedText, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
+  mayComment, billNo, challanNo,
 } from '../../utils/purchaseText';
 
+const COMMENTS_SHOWN = 2;
 const TONE = { muted: 'text-gray-500', plain: 'text-gray-700', red: 'text-red-700 font-medium' };
+
+// The latest comments, oldest of them first like the Note, and the button that
+// opens them all. Someone who may not comment gets it only when there are some.
+function CommentsCell({ record, canAdd, onOpen }) {
+  const all = record.comments || [];
+  if (!all.length && !canAdd) return <span className="text-gray-400">—</span>;
+  const what = !all.length ? 'Add comment' : `${canAdd ? 'View/Add' : 'View'} comments (${all.length})`;
+  return (
+    <>
+      {all.length > 0 && (
+        <ul className="space-y-1 mb-1" aria-label="Comments">
+          {all.slice(-COMMENTS_SHOWN).map((c) => (
+            <li key={c.id} className="text-xs text-gray-700">
+              <span className="line-clamp-3 whitespace-pre-line break-words">{c.text}</span>
+              <span className="block text-gray-500">{c.name || 'Someone'}, {formatDateTime(c.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" onClick={onOpen} aria-label={`${what}: ${record.label}`} className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline whitespace-nowrap">
+        <MessageSquare size={12} aria-hidden="true" /> {what}
+      </button>
+    </>
+  );
+}
 
 /**
  * Purchase Reports' table: one row per ROMS line -- its bill, check, two
@@ -22,25 +49,32 @@ const TONE = { muted: 'text-gray-500', plain: 'text-gray-700', red: 'text-red-70
  * where this person may attach and send it, else "View bill", read-only.
  * Received is what the checker entered from the bill: pieces on socks,
  * metres on taga, with ROMS's own metres under it (the user, 2026-12-19).
+ * Bill No and Challan No are a column each, Challan No only on Stitching: no
+ * challan is ever listed on Warehouse. Comments, after the Note, is what people
+ * wrote on the line: the latest two, and a button for the rest and to add one
+ * (both the user, 2026-12-26).
  *
  * The tick column is there only when this person can act on a line on the
  * page -- send it for approval, approve it, or recall it; a delivery with
  * several such lines gets one tick for all. The checker may tick a line with
  * no bill yet, but it isn't sent until it has one.
  *
+ * page: 'warehouse' | 'stitching'.
  * can: { check, purchase, accounts } -- what this person may do.
  * selected / onSelect(id, on) / onSelectMany(ids, on): the ticked lines.
  * onCheck(r): the bill popup. onApprove(r). onSendBack(r, step). onRecall(r).
+ * onComments(r): the comments popup.
  */
 export default function RecordsTable({
-  rows, loading, can, selected, onSelect, onSelectMany, onCheck, onApprove, onSendBack, onRecall, empty,
+  page, rows, loading, can, selected, onSelect, onSelectMany, onCheck, onApprove, onSendBack, onRecall, onComments, empty,
 }) {
+  const challans = page === 'stitching';
   const tickable = (r) => mayAttach(r, can) || mayApprove(r, can) || mayRecall(r, can);
   const selectable = rows.some(tickable);
   const head = [
     ...(selectable ? [{ label: '', className: 'w-10' }] : []),
-    'Incoming', 'Date', 'Billing / Challan', 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM', { label: 'Received', right: true },
-    'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Actions',
+    'Incoming', 'Date', 'Bill No', ...(challans ? ['Challan No'] : []), 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM', { label: 'Received', right: true },
+    'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Comments', 'Actions',
   ];
   return (
     <ReportTable head={head} loading={loading} empty={!loading && !rows.length ? empty : null}>
@@ -96,10 +130,13 @@ export default function RecordsTable({
                 </td>
               )}
               <td className={`${td} whitespace-nowrap ${gone}`}>{l.date ? formatDate(l.date) : '—'}</td>
-              <td className={`${td} ${gone}`}>
-                <span className="font-mono">{l.billing || '—'}</span>
-                {l.from_stage && <span className="block text-xs text-gray-500 whitespace-nowrap">{l.from_stage} → {l.to_stage}</span>}
-              </td>
+              <td className={`${td} min-w-36 font-mono ${gone}`}>{billNo(r) || '—'}</td>
+              {challans && (
+                <td className={`${td} ${gone}`}>
+                  <span className="font-mono">{challanNo(r) || '—'}</span>
+                  {l.from_stage && <span className="block text-xs text-gray-500 whitespace-nowrap">{l.from_stage} → {l.to_stage}</span>}
+                </td>
+              )}
               <td className={`${td} ${gone}`}>{l.po || '—'}</td>
               <td className={`${td} min-w-48 ${gone}`}>{l.article || '—'}</td>
               <td className={`${num} ${gone}`}>{numText(l.rate)}</td>
@@ -138,6 +175,7 @@ export default function RecordsTable({
                   })}
                 </ul>
               </td>
+              <td className={`${td} min-w-48 max-w-xs`}><CommentsCell record={r} canAdd={mayComment(can)} onOpen={() => onComments(r)} /></td>
               <td className={`${td} whitespace-nowrap`}>
                 <div className="flex items-center gap-1">
                   {attach ? (

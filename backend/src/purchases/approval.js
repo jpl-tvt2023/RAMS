@@ -414,5 +414,5 @@ async function recall(db, items, user, can) {
 }
 
 module.exports = {
-  saveCheck, saveChecks, approve, sendBack, recall, WITH_CHECKER, STEPS, STATUS_WORDS, notNow, SEND_BACK_FROM,
+  saveCheck, saveChecks, approve, sendBack, recall, inTx, WITH_CHECKER, STEPS, STATUS_WORDS, notNow, SEND_BACK_FROM,
 };

@@ -5,13 +5,15 @@
 // written to Tally.
 //
 //   tabs       Invoice (Sales), Payments (Payment), Receipts (Receipt), Debit
-//              Note and Credit Note -- Tally's own types. A marketplace DN
-//              that Tally books as a Credit Note is on the Credit Note tab here.
+//              Note, Credit Note and Journal -- Tally's own types. A
+//              marketplace DN that Tally books as a Credit Note is on the
+//              Credit Note tab here. Journals take no file here (the user,
+//              2026-12-26): only a missing narration needs attention.
 //   months     April to March. Each month: how many vouchers, how many need
 //              attention (no narration where the narration check asks for
 //              one, or no file), and the register's Debit or Credit: Sales,
 //              Receipts and Debit Notes credit, Payments and Credit Notes
-//              debit.
+//              debit, and a Journal, which always balances, both.
 //   vouchers   one month of one tab: number, ledger, city, amount, e-invoice,
 //              files, narration and the last change made in RAMS.
 //
@@ -25,6 +27,11 @@
 // A Receipt's amount is what it received: each ledger's net credit, summed.
 // Its stored total is one party line, which is only part of it when the
 // receipt settles bills over several lines.
+//
+// A Journal has no payer or payee, so it shows the ledgers it debits and the
+// ledgers it credits. They are read line by line, not netted: a journal moving
+// an amount between two bills of one ledger has that ledger on both sides. Its
+// amount is its total debits (its stored total, too, is only one line's).
 const { SYNC_FROM } = require('../config/env');
 const {
   fyLabel, monthsOf, monthLabel, yearsOf, pickYear,
@@ -34,24 +41,30 @@ const { filesFor } = require('../services/files');
 const { lastChanges } = require('../services/lastChange');
 
 const TABS = [
-  { key: 'invoice', label: 'Invoice', base_type: 'Sales', side: 'credit', number_label: 'Invoice no', einvoice: true },
-  { key: 'payment', label: 'Payments', base_type: 'Payment', side: 'debit', number_label: 'Voucher no', einvoice: false },
-  { key: 'receipt', label: 'Receipts', base_type: 'Receipt', side: 'credit', number_label: 'Voucher no', einvoice: false },
-  { key: 'dn', label: 'Debit Note', base_type: 'Debit Note', side: 'credit', number_label: 'Debit Note no', einvoice: true },
-  { key: 'cn', label: 'Credit Note', base_type: 'Credit Note', side: 'debit', number_label: 'Credit Note no', einvoice: true },
+  { key: 'invoice', label: 'Invoice', base_type: 'Sales', side: 'credit', number_label: 'Invoice no', einvoice: true, files: true },
+  { key: 'payment', label: 'Payments', base_type: 'Payment', side: 'debit', number_label: 'Voucher no', einvoice: false, files: true },
+  { key: 'receipt', label: 'Receipts', base_type: 'Receipt', side: 'credit', number_label: 'Voucher no', einvoice: false, files: true },
+  { key: 'dn', label: 'Debit Note', base_type: 'Debit Note', side: 'credit', number_label: 'Debit Note no', einvoice: true, files: true },
+  { key: 'cn', label: 'Credit Note', base_type: 'Credit Note', side: 'debit', number_label: 'Credit Note no', einvoice: true, files: true },
+  { key: 'journal', label: 'Journal', base_type: 'Journal', side: 'both', number_label: 'Journal no', einvoice: false, files: false },
 ];
 const TAB_BY_KEY = new Map(TABS.map((t) => [t.key, t]));
 const LIVE = 'v.deleted_at IS NULL AND v.is_cancelled = 0 AND v.is_optional = 0';
 const NO_NARRATION = "COALESCE(TRIM(v.narration), '') = ''";
-// What each Receipt of `vouchers` (a filter on tally_vouchers v) received:
-// voucher_id -> received_paise, each ledger's net credit summed.
-const receivedSql = (vouchers) => `
-  SELECT voucher_id, SUM(net) AS received_paise FROM (
-    SELECT l.voucher_id, SUM(l.amount_paise) AS net
+// "This voucher has no file, on a tab whose vouchers take one" (f: its files).
+const NO_FILE = `(f.voucher_guid IS NULL AND v.base_type IN (${TABS.filter((t) => t.files).map((t) => `'${t.base_type}'`).join(',')}))`;
+// The amount of each Receipt and Journal of `vouchers` (a filter on
+// tally_vouchers v), whose stored total may be one line's: voucher_id ->
+// line_paise. A Receipt's is each ledger's net credit summed, a Journal's its
+// debit lines summed; null when there is none.
+const amountSql = (vouchers) => `
+  SELECT voucher_id, NULLIF(SUM(CASE WHEN base_type = 'Journal' THEN debits WHEN net > 0 THEN net ELSE 0 END), 0) AS line_paise FROM (
+    SELECT l.voucher_id, v.base_type, SUM(l.amount_paise) AS net,
+           SUM(CASE WHEN l.amount_paise < 0 THEN -l.amount_paise ELSE 0 END) AS debits
       FROM tally_vch_ledger_lines l JOIN tally_vouchers v ON v.id = l.voucher_id
-     WHERE v.base_type = 'Receipt' AND ${vouchers}
+     WHERE v.base_type IN ('Receipt','Journal') AND ${vouchers}
      GROUP BY l.voucher_id, lower(l.ledger))
-   WHERE net > 0 GROUP BY voucher_id`;
+   GROUP BY voucher_id`;
 const CHUNK = 400;
 const PAGE_SIZE = 50;
 const PAGE_SIZE_MAX = 10000; // a CSV download asks for the whole month
@@ -108,22 +121,22 @@ function noNarrationSql(rule) {
 
 /**
  * Every tab's months of one company's financial year, in one query:
- * { tabs: [{ key, label, base_type, side, einvoice, months, totals }] }.
- * A month's amounts go in its Debit or its Credit: the tab's side.
+ * { tabs: [{ key, label, base_type, side, einvoice, files, months, totals }] }.
+ * A month's amounts go in its Debit or its Credit: the tab's side ('both' for
+ * Journals). no_file stays 0 on a tab whose vouchers take no file.
  */
 async function loadMonths(client, { companyId, fy, rule = null }) {
   const narr = noNarrationSql(rule || await loadNarrationRule(client));
   const months = monthsOf(fy);
   const rows = await rowsOf(client, `
     SELECT v.base_type, substr(v.date, 1, 7) AS month, COUNT(*) AS vouchers,
-           COALESCE(SUM(CASE WHEN v.base_type = 'Receipt' THEN COALESCE(r.received_paise, ABS(v.total_paise))
-                             ELSE ABS(v.total_paise) END), 0) AS amount_paise,
+           COALESCE(SUM(COALESCE(a.line_paise, ABS(v.total_paise))), 0) AS amount_paise,
            SUM(CASE WHEN ${narr.sql} THEN 1 ELSE 0 END) AS no_narration,
-           SUM(CASE WHEN f.voucher_guid IS NULL THEN 1 ELSE 0 END) AS no_file,
-           SUM(CASE WHEN ${narr.sql} OR f.voucher_guid IS NULL THEN 1 ELSE 0 END) AS needs_attention
+           SUM(CASE WHEN ${NO_FILE} THEN 1 ELSE 0 END) AS no_file,
+           SUM(CASE WHEN ${narr.sql} OR ${NO_FILE} THEN 1 ELSE 0 END) AS needs_attention
       FROM tally_vouchers v
       LEFT JOIN (SELECT DISTINCT voucher_guid FROM voucher_files WHERE company_id = ?) f ON f.voucher_guid = v.guid
-      LEFT JOIN (${receivedSql(`v.company_id = ? AND v.date >= ? AND v.date <= ? AND ${LIVE}`)}) r ON r.voucher_id = v.id
+      LEFT JOIN (${amountSql(`v.company_id = ? AND v.date >= ? AND v.date <= ? AND ${LIVE}`)}) a ON a.voucher_id = v.id
      WHERE v.company_id = ? AND v.base_type IN (${marks(TABS.length)}) AND v.date >= ? AND v.date <= ? AND ${LIVE}
      GROUP BY v.base_type, month`, [
     ...narr.args, ...narr.args, companyId, companyId, months[0].from, months[11].to,
@@ -148,14 +161,14 @@ async function loadMonths(client, { companyId, fy, rule = null }) {
         needs_attention: n(r?.needs_attention),
         no_narration: n(r?.no_narration),
         no_file: n(r?.no_file),
-        debit_paise: t.side === 'debit' ? amount : 0,
-        credit_paise: t.side === 'credit' ? amount : 0,
+        debit_paise: t.side === 'credit' ? 0 : amount,
+        credit_paise: t.side === 'debit' ? 0 : amount,
       };
       for (const k of Object.keys(totals)) totals[k] += out[k];
       return out;
     });
     return {
-      key: t.key, label: t.label, base_type: t.base_type, side: t.side, einvoice: t.einvoice, number_label: t.number_label, months: list, totals,
+      key: t.key, label: t.label, base_type: t.base_type, side: t.side, einvoice: t.einvoice, files: t.files, number_label: t.number_label, months: list, totals,
     };
   });
   return { tabs };
@@ -164,16 +177,21 @@ async function loadMonths(client, { companyId, fy, rule = null }) {
 // ------------------------------------------------------------ one month
 
 // The ledgers each voucher debits (side 'debit': who a Payment paid) or
-// credits ('credit': who paid a Receipt), each ledger's lines netted --
-// negative is debit, positive credit -- in Tally's line order:
-// voucher id -> [names].
-async function ledgersBySide(client, ids, side) {
+// credits ('credit': who paid a Receipt) -- negative is debit, positive credit
+// -- in Tally's line order: voucher id -> [names]. Each ledger's lines are
+// netted first, unless net is false (Journals): then a ledger with a line on
+// each side is on both.
+async function ledgersBySide(client, ids, side, { net = true } = {}) {
   const out = new Map();
-  const keep = side === 'debit' ? 'net < 0' : 'net > 0';
+  const keep = {
+    debit: net ? 'net < 0' : 'lowest < 0',
+    credit: net ? 'net > 0' : 'highest > 0',
+  }[side];
   for (const part of chunks(ids)) {
     const rows = await rowsOf(client, `
       SELECT voucher_id, ledger FROM (
-        SELECT voucher_id, MIN(ledger) AS ledger, MIN(line_no) AS first_line, SUM(amount_paise) AS net
+        SELECT voucher_id, MIN(ledger) AS ledger, MIN(line_no) AS first_line, SUM(amount_paise) AS net,
+               MIN(amount_paise) AS lowest, MAX(amount_paise) AS highest
           FROM tally_vch_ledger_lines WHERE voucher_id IN (${marks(part.length)})
          GROUP BY voucher_id, lower(ledger))
        WHERE ${keep} ORDER BY voucher_id, first_line`, part);
@@ -187,8 +205,33 @@ async function ledgersBySide(client, ids, side) {
 }
 
 // Which side a tab's Ledger is read from: Payments who was paid, Receipts
-// who paid. Other tabs show Tally's party.
+// who paid. Journals show both sides; other tabs show Tally's party.
 const LEDGER_SIDE = { Payment: 'debit', Receipt: 'credit' };
+
+// The ledgers of a tab's vouchers: (voucher) => { ledger, ledgers }, and for
+// Journals { debit_ledgers, credit_ledgers } too. A Journal's `ledger` (whose
+// city it shows) is Tally's party, else the first it debits.
+async function ledgersFor(client, tab, vouchers) {
+  const ids = vouchers.map((v) => v.id);
+  if (tab.side === 'both') {
+    const [debits, credits] = await Promise.all(['debit', 'credit'].map((side) => ledgersBySide(client, ids, side, { net: false })));
+    return (v) => {
+      const debit = debits.get(v.id) || [];
+      const credit = credits.get(v.id) || [];
+      const ledgers = [...new Set([...debit, ...credit])];
+      return {
+        ledger: v.party || ledgers[0] || null, ledgers: ledgers.length ? ledgers : [v.party].filter(Boolean), debit_ledgers: debit, credit_ledgers: credit,
+      };
+    };
+  }
+  const side = LEDGER_SIDE[tab.base_type];
+  const sided = side ? await ledgersBySide(client, ids, side) : new Map();
+  return (v) => {
+    const ledgers = sided.get(v.id) || [];
+    const ledger = ledgers[0] || v.party || null;
+    return { ledger, ledgers: ledgers.length ? ledgers : [ledger].filter(Boolean) };
+  };
+}
 
 /**
  * Each row's city, first found: the ledger's City in Tally, else the city on
@@ -261,17 +304,14 @@ async function loadVouchers(client, {
     SELECT v.id, v.guid, v.number, v.date, v.voucher_type, v.base_type, v.party, v.narration, v.total_paise,
            v.einvoice_read, v.irn, v.irn_ack_no, v.irn_ack_date, v.irn_cancelled,
            EXISTS (SELECT 1 FROM voucher_files f WHERE f.company_id = v.company_id AND f.voucher_guid = v.guid) AS has_file,
-           r.received_paise
+           a.line_paise
       FROM tally_vouchers v
-      LEFT JOIN (${receivedSql(`v.company_id = ? AND v.date >= ? AND v.date <= ? AND ${LIVE}`)}) r ON r.voucher_id = v.id
+      LEFT JOIN (${amountSql(`v.company_id = ? AND v.date >= ? AND v.date <= ? AND ${LIVE}`)}) a ON a.voucher_id = v.id
      WHERE v.company_id = ? AND v.base_type = ? AND v.date >= ? AND v.date <= ? AND ${LIVE}
      ORDER BY v.date, v.id`, [companyId, m.from, m.to, companyId, tab.base_type, m.from, m.to])).map((v) => ({ ...v, id: Number(v.id) }));
 
-  const side = LEDGER_SIDE[tab.base_type];
-  const sided = side ? await ledgersBySide(client, vouchers.map((v) => v.id), side) : new Map();
+  const ledgersOf = await ledgersFor(client, tab, vouchers);
   const all = vouchers.map((v) => {
-    const ledgers = side ? (sided.get(v.id) || []) : [];
-    const ledger = ledgers[0] || v.party || null;
     const narration = narrationOf(r, v);
     const hasFile = Boolean(Number(v.has_file));
     return {
@@ -280,10 +320,9 @@ async function loadVouchers(client, {
       number: v.number,
       date: v.date,
       voucher_type: v.voucher_type,
-      amount_paise: tab.base_type === 'Receipt' && v.received_paise != null ? n(v.received_paise) : Math.abs(n(v.total_paise)),
+      amount_paise: v.line_paise != null ? n(v.line_paise) : Math.abs(n(v.total_paise)),
       party: v.party,
-      ledger,
-      ledgers: ledgers.length ? ledgers : (ledger ? [ledger] : []),
+      ...ledgersOf(v),
       einvoice: {
         read: Boolean(Number(v.einvoice_read)),
         irn: v.irn || null,
@@ -293,7 +332,7 @@ async function loadVouchers(client, {
       },
       ...narration,
       has_file: hasFile,
-      needs_attention: narration.narration_missing || !hasFile,
+      needs_attention: narration.narration_missing || (tab.files && !hasFile),
     };
   });
 

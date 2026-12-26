@@ -17,7 +17,7 @@ import api from './axios';
 //           billing: [], vendor, party,
 //           lines: [{ key, incoming, date, billing, po, article, rate, qty, uom, received_unit, roms_metres,
 //                     from_stage, to_stage, removed? }] (one),
-//           files, check: { by, name, at, note }, draft_note (kept by a recall), received: { qty, unit },
+//           files, comments: [{ id, text, name, at }] (oldest first), check: { by, name, at, note }, draft_note (kept by a recall), received: { qty, unit },
 //           purchase_approval, accounts_approval,
 //           sent_back: { name, at, step, reason }, changed: { at, changes }, last_change }
 //   status is the line's queue: to_check, with_purchase_head, with_accounts_head,
@@ -61,6 +61,12 @@ export async function approvePurchaseRecords(step, ids) {
 // (even once it is approved). -> record
 export async function sendBackPurchaseRecord(step, id, reason) {
   const { data } = await api.post(`/purchases/records/${id}/${step === 'purchase' ? 'purchase' : 'accounts'}-head/send-back`, { reason });
+  return data;
+}
+
+// Comment on a line, at any stage: it changes nothing else on it. -> record
+export async function addPurchaseComment(id, text) {
+  const { data } = await api.post(`/purchases/records/${id}/comments`, { text });
   return data;
 }
 

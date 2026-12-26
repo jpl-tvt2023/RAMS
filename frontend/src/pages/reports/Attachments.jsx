@@ -17,12 +17,13 @@ import { narrationForFile } from '../../utils/highlights';
 import { ATTACHMENTS_KEY as KEY, ATTACHMENTS_DEFAULTS as DEFAULTS } from '../../utils/attachmentLinks';
 
 // Tally Reports -> Attachments (/reports/attachments): a company's invoices,
-// payments, receipts, debit and credit notes in a financial year, a tab each, the way
+// payments, receipts, debit and credit notes and journals in a financial year, a tab each, the way
 // Tally's voucher registers show them -- month by month with the Debit or
 // Credit, and how many need attention (no file, or no narration where the
 // narration check wants one). A month opens its vouchers:
 // number, ledger, city, amount, e-invoice, the invoice PDF and other files,
-// narration and the last change made in RAMS. It opens on the starred company
+// narration and the last change made in RAMS. Journals show the ledgers debited
+// and credited, and take no files here (the user, 2026-12-26). It opens on the starred company
 // and this financial year. A month is loaded whole (a few hundred vouchers at
 // most), so "Needs attention only" and the search work without asking again.
 // Whoever may attach files ticks the vouchers of a month that share one bill
@@ -30,7 +31,7 @@ import { ATTACHMENTS_KEY as KEY, ATTACHMENTS_DEFAULTS as DEFAULTS } from '../../
 // row's bill with the camera beside its Upload (the user, 2026-12-16). The
 // ticks belong to the month and tab on screen: changing either clears them.
 const STATIC_TABS = [
-  { key: 'invoice', label: 'Invoice' }, { key: 'payment', label: 'Payments' }, { key: 'receipt', label: 'Receipts' }, { key: 'dn', label: 'Debit Note' }, { key: 'cn', label: 'Credit Note' },
+  { key: 'invoice', label: 'Invoice' }, { key: 'payment', label: 'Payments' }, { key: 'receipt', label: 'Receipts' }, { key: 'dn', label: 'Debit Note' }, { key: 'cn', label: 'Credit Note' }, { key: 'journal', label: 'Journal' },
 ];
 const ALL = 10000;
 const matches = (q, r) => {
@@ -81,10 +82,13 @@ export default function Attachments() {
   const reload = () => { months.reload(); vouchers.reload(); };
   const download = () => {
     downloadTable(`rams-attachments-${tab.key}-${pick.month}`, [
-      [tab.number_label || 'No', (r) => r.number], ['Date', (r) => r.date], ['Type', (r) => r.voucher_type], ['Ledger', (r) => r.ledgers.join('; ')],
+      [tab.number_label || 'No', (r) => r.number], ['Date', (r) => r.date], ['Type', (r) => r.voucher_type],
+      ...(tab.side === 'both'
+        ? [['Debit ledger', (r) => r.debit_ledgers.join('; ')], ['Credit ledger', (r) => r.credit_ledgers.join('; ')]]
+        : [['Ledger', (r) => r.ledgers.join('; ')]]),
       ['City', (r) => r.city || ''], ['PIN', (r) => r.pincode || ''], ['Amount', (r) => r.amount_paise, 'money'],
       ...(tab.einvoice ? [['Ack No', (r) => r.einvoice.ack_no || ''], ['Ack date', (r) => r.einvoice.ack_date || ''], ['IRN', (r) => r.einvoice.irn || '']] : []),
-      ['Files', (r) => r.files.map((f) => f.name).join('; ')], ['Narration', narrationForFile],
+      ...(tab.files === false ? [] : [['Files', (r) => r.files.map((f) => f.name).join('; ')]]), ['Narration', narrationForFile],
       ['Last updated by', (r) => r.last_change?.user_name || ''], ['Last updated at', (r) => r.last_change?.at || ''],
     ], list);
   };
@@ -93,7 +97,7 @@ export default function Attachments() {
     <ReportFrame
       title="Attachments"
       help="attachments"
-      intro="Each month’s invoices, payments, receipts, debit and credit notes, as Tally’s registers show them, with what each still needs: its document and its narration. Everything is read from Tally; nothing here changes Tally."
+      intro="Each month’s invoices, payments, receipts, debit and credit notes and journals, as Tally’s registers show them, with what each still needs: its document (journals need none) and its narration. Everything is read from Tally; nothing here changes Tally."
       companies={m?.companies || []}
       companyId={String(m?.company_id ?? '')}
       onCompany={(id) => set({ company_id: id, month: '' })}

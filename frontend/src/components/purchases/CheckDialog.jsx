@@ -122,7 +122,7 @@ export default function CheckDialog({
                   )}
                 </th>
               )}
-              {['Billing / Challan', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Files', 'Status'].map((h) => (
+              {[r.kind === 'challan' ? 'Challan No' : 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Files', 'Status'].map((h) => (
                 <th key={h} className={`${th} ${['Rate', 'Qty', 'Received'].includes(h) ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
