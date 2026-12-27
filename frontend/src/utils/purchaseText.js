@@ -94,6 +94,10 @@ export const receivedProblem = (value, unit) => {
 };
 // A socks or taga line with no figure received yet: it can't be sent.
 export const needsReceived = (r) => Boolean(r.lines?.[0]?.received_unit) && r.received?.qty == null;
+// The Received column is shown only where it means something (the user,
+// 2026-12-27): a socks or taga line, or one that already has a figure or
+// ROMS's metres. A table or window with none of them leaves it out.
+export const showsReceived = (line, received) => Boolean(line?.received_unit) || received?.qty != null || line?.roms_metres != null;
 
 // What this person may do on a line. can: { check, purchase, accounts }.
 //   mayAttach: attach or remove files -- it is with the checker.

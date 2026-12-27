@@ -155,6 +155,9 @@ describe('Purchase Reports', () => {
     expect(within(dialog).queryByLabelText('Note (optional)')).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Send/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Choose files to add')).not.toBeInTheDocument();
+    // Not socks or taga: no Received column.
+    expect(within(dialog).getByRole('columnheader', { name: 'Files' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('columnheader', { name: 'Received' })).not.toBeInTheDocument();
     // The corner X and the footer's Close.
     expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
   });
@@ -243,6 +246,7 @@ describe('Purchase Reports', () => {
     await u.click(screen.getByRole('button', { name: 'View/Attach bill: Incoming 01/july (Shree Socks) — Socks - Ankle Crown Black' }));
     const dialog = screen.getByRole('dialog', { name: 'Bill check — Incoming 01/july (Shree Socks)' });
     await within(dialog).findByText('Caps');
+    expect(within(dialog).getByRole('columnheader', { name: 'Received' })).toBeInTheDocument();
     // Only the socks line asks, and Send waits for it.
     const pieces = within(dialog).getByRole('spinbutton', { name: 'Pieces received: Socks - Ankle Crown Black' });
     expect(within(dialog).getAllByRole('spinbutton')).toHaveLength(1);
@@ -408,7 +412,8 @@ describe('Purchase Reports', () => {
     purchases.getPurchaseRecords.mockResolvedValue(answer([one(3, 'IN-2', { comments: SAID })]));
     const warehouse = renderWithProviders(<PurchaseReport page="warehouse" />, { user: VIEWER });
     await screen.findByText('IN-2');
-    expect(headers()).toEqual(['Incoming', 'Date', 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Comments', 'Actions']);
+    // No socks or taga line listed: no Received column.
+    expect(headers()).toEqual(['Incoming', 'Date', 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Comments', 'Actions']);
     expect(cellOf('IN-2', 'Bill No')).toHaveTextContent(/^121$/);
     expect(screen.getByPlaceholderText('Incoming, bill no, PO, article, vendor')).toBeInTheDocument();
     let sheet = await excel();
@@ -424,7 +429,7 @@ describe('Purchase Reports', () => {
     renderWithProviders(<PurchaseReport page="stitching" />, { user: VIEWER });
     await screen.findByText('PCL151');
     expect(headers().slice(0, 5)).toEqual(['Incoming', 'Date', 'Bill No', 'Challan No', 'PO']);
-    expect(headers()).toHaveLength(16);
+    expect(headers()).toHaveLength(15);
     expect([cellOf('IN-2', 'Bill No').textContent, cellOf('IN-2', 'Challan No').textContent]).toEqual(['121', '—']);
     expect([cellOf('PCL151', 'Bill No').textContent, cellOf('PCL151', 'Challan No').textContent]).toEqual(['—', '003Stitching → Warehouse']);
     expect(screen.getByPlaceholderText('Incoming, bill or challan no, PO, article, vendor')).toBeInTheDocument();
