@@ -9,7 +9,7 @@ import { HistoryButton } from '../shared/HistoryDrawer';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import {
   rowFill, numText, receivedText, deliveryRuns, notesOf, mayAttach, mayApprove, mayRecall, maySendBack,
-  mayComment, billNo, challanNo,
+  mayComment, billNo, challanNo, showsReceived,
 } from '../../utils/purchaseText';
 
 const COMMENTS_SHOWN = 2;
@@ -48,7 +48,8 @@ function CommentsCell({ record, canAdd, onOpen }) {
  * row's button (the user, 2026-11-29: no Files column): "View/Attach bill"
  * where this person may attach and send it, else "View bill", read-only.
  * Received is what the checker entered from the bill: pieces on socks,
- * metres on taga, with ROMS's own metres under it (the user, 2026-12-19).
+ * metres on taga, with ROMS's own metres under it (the user, 2026-12-19). It
+ * is there only when a line on the page is socks or taga (2026-12-27).
  * Bill No and Challan No are a column each, Challan No only on Stitching: no
  * challan is ever listed on Warehouse. Comments, after the Note, is what people
  * wrote on the line: the latest two, and a button for the rest and to add one
@@ -71,9 +72,11 @@ export default function RecordsTable({
   const challans = page === 'stitching';
   const tickable = (r) => mayAttach(r, can) || mayApprove(r, can) || mayRecall(r, can);
   const selectable = rows.some(tickable);
+  const received = rows.some((r) => showsReceived(r.lines?.[0], r.received));
   const head = [
     ...(selectable ? [{ label: '', className: 'w-10' }] : []),
-    'Incoming', 'Date', 'Bill No', ...(challans ? ['Challan No'] : []), 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM', { label: 'Received', right: true },
+    'Incoming', 'Date', 'Bill No', ...(challans ? ['Challan No'] : []), 'PO', 'Article', { label: 'Rate', right: true }, { label: 'Qty', right: true }, 'UOM',
+    ...(received ? [{ label: 'Received', right: true }] : []),
     'Bill check by', 'Purchase Head', 'Accountant Head', 'Note', 'Comments', 'Actions',
   ];
   return (
@@ -142,10 +145,12 @@ export default function RecordsTable({
               <td className={`${num} ${gone}`}>{numText(l.rate)}</td>
               <td className={`${num} ${gone}`}>{numText(l.qty)}</td>
               <td className={`${td} ${gone}`}>{l.uom || '—'}</td>
-              <td className={`${num} whitespace-nowrap ${gone}`}>
-                {receivedText(r.received)}
-                {l.roms_metres != null && <span className="block text-xs text-gray-500">ROMS: {numText(l.roms_metres)} m</span>}
-              </td>
+              {received && (
+                <td className={`${num} whitespace-nowrap ${gone}`}>
+                  {receivedText(r.received)}
+                  {l.roms_metres != null && <span className="block text-xs text-gray-500">ROMS: {numText(l.roms_metres)} m</span>}
+                </td>
+              )}
               <td className={td}>
                 <LastUpdatedCell
                   name={r.check?.name}

@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   notesOf, maySend, mayAttach, mayApprove, mayRecall, maySendBack, QUEUES, isTab, rowFill,
-  receivedText, receivedProblem, needsReceived,
+  receivedText, receivedProblem, needsReceived, showsReceived,
 } from '../purchaseText';
 
 const base = {
@@ -132,5 +132,14 @@ describe('what was received: pieces on socks, metres on taga', () => {
     expect(needsReceived(socks({ received: { qty: 3390, unit: 'pcs' } }))).toBe(false);
     expect(maySend(socks({ received: { qty: 3390, unit: 'pcs' } }), checker)).toBe(true);
     expect(needsReceived(rec())).toBe(false);
+  });
+
+  test('the Received column shows for socks and taga, or a figure already there; not for other goods', () => {
+    expect(showsReceived({ received_unit: 'pcs' }, null)).toBe(true);
+    expect(showsReceived({ received_unit: 'm' }, null)).toBe(true);
+    expect(showsReceived({}, { qty: 3390, unit: 'pcs' })).toBe(true);
+    expect(showsReceived({ roms_metres: 412.5 }, null)).toBe(true);
+    expect(showsReceived({ article: 'Corrugated - 20 box' }, null)).toBe(false);
+    expect(showsReceived(undefined, undefined)).toBe(false);
   });
 });

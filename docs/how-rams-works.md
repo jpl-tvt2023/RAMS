@@ -369,7 +369,7 @@ RAMS adds columns of its own:
 
 | Column | What it is |
 |---|---|
-| Received | Only on **socks** and **taga**, which arrive in a different unit from the one they are ordered in: the **pieces** received on socks (ordered in dozens), the **metres** received on taga. The checker enters it from the bill. On taga, ROMS's own metres (counted when the fabric was booked in) shows under it, to compare |
+| Received | Only on **socks** and **taga**, which arrive in a different unit from the one they are ordered in: the **pieces** received on socks (ordered in dozens), the **metres** received on taga. The checker enters it from the bill. On taga, ROMS's own metres (counted when the fabric was booked in) shows under it, to compare. The column shows only when a socks or taga line is listed (changed on 27 December) |
 | Bill check by | Who sent the line for approval, and when. Click it for the line's full history |
 | Purchase Head | *Not approved*, *Pending approval* (waiting for the Purchase Head now), or **Approved by** the name and time, in green |
 | Accountant Head | The same, for the Accountant Head |

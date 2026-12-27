@@ -132,7 +132,8 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
 14. **Purchase Reports: every send-back goes To check (2026-12-20). Migration 026, data only.**
    - **What changes:** the Accountant Head's send-back now goes straight to *To check* (it used to go to *With Purchase Head*), the same as the Purchase Head's. Both approvals are cleared, and the line is red with the reason until the checker sends it again.
    - **Migration 026** moves the lines still on *With Purchase Head* from an Accountant Head send-back to *To check*. Their red reason stays, and each gets a history row "Moved to the checker by RAMS". It needs none of the new code, and it can run again.
-   - **Order:** run 026 on both databases, deploy test and check, then merge the PR. Run 026 once more after the deploy, to catch any send-back the old code made in between.
+   - **Order:** run 026 on both databases, deploy test and check, then merge the PR.
+   - **Status (20 Dec):** 026 is APPLIED on both databases. On production it moved 0 lines, because none were with the Purchase Head from an Accountant Head send-back. Until the merge, the old code still sends an Accountant Head send-back to *With Purchase Head*. `npm run migrate` skips a file it has already run, so if that happens before the merge, run 026's two statements again by hand after the deploy.
    - **Check after:**
      - As the Accountant Head, send back an approved line. It is on *To check*, red with the reason, and both head columns say *Not approved*.
      - *With Purchase Head* has no red lines.

@@ -5,7 +5,7 @@ import Button from '../ui/Button';
 import FilesPanel from '../files/FilesPanel';
 import { getPurchaseRecord } from '../../api/purchases.api';
 import {
-  numText, statusOf, WITH_CHECKER, sentBackText, changedText, receivedText, receivedProblem,
+  numText, statusOf, WITH_CHECKER, sentBackText, changedText, receivedText, receivedProblem, showsReceived,
 } from '../../utils/purchaseText';
 import { formatDateTime } from '../../utils/formatters';
 import {
@@ -31,6 +31,8 @@ const th = `px-3 py-2 text-left font-semibold whitespace-nowrap ${HEAD_CELL}`;
  * the checker also enters what was received, from the bill -- pieces on socks,
  * metres on taga, with ROMS's own metres beside it (2026-12-19) -- and Send
  * stays off until every ticked one has it. A figure sent before is filled in.
+ * The Received column is there only when the delivery has such a line
+ * (2026-12-27).
  *
  * record: the list row it opened from. canEdit: purchases.check.
  * onChanged: reload the page's list (files added or removed).
@@ -60,6 +62,7 @@ export default function CheckDialog({
   const entering = (l) => editable && ticked.has(l.id) && open(l) && Boolean(l.received_unit);
   const missing = lines.filter(entering).map((l) => ({ l, problem: receivedProblem(valueOf(l), l.received_unit) })).filter((m) => m.problem);
   const anyToEnter = editable && lines.some((l) => open(l) && l.received_unit);
+  const showReceived = lines.some((l) => showsReceived(l, l.received));
   const save = () => onSave([...ticked], note.trim(), Object.fromEntries(lines.filter(entering).map((l) => [l.id, Number(valueOf(l))])));
 
   const load = async () => {
@@ -122,7 +125,7 @@ export default function CheckDialog({
                   )}
                 </th>
               )}
-              {[r.kind === 'challan' ? 'Challan No' : 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', 'Received', 'Files', 'Status'].map((h) => (
+              {[r.kind === 'challan' ? 'Challan No' : 'Bill No', 'PO', 'Article', 'Rate', 'Qty', 'UOM', ...(showReceived ? ['Received'] : []), 'Files', 'Status'].map((h) => (
                 <th key={h} className={`${th} ${['Rate', 'Qty', 'Received'].includes(h) ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
@@ -150,24 +153,26 @@ export default function CheckDialog({
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.rate)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{numText(l.qty)}</td>
                   <td className="px-3 py-2">{l.uom || '—'}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {entering(l) ? (
-                      <span className="inline-flex items-center gap-1">
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min="0"
-                          step={l.received_unit === 'pcs' ? 1 : 0.01}
-                          aria-label={`${l.received_unit === 'pcs' ? 'Pieces' : 'Metres'} received: ${l.article || 'this line'}`}
-                          value={valueOf(l)}
-                          onChange={(e) => setReceived((m) => ({ ...m, [l.id]: e.target.value }))}
-                          className="w-24 px-2 py-1 border border-gray-200 rounded text-right tabular-nums font-normal focus:outline-none focus:ring-2 focus:ring-brand/30"
-                        />
-                        <span className="text-xs text-gray-500">{l.received_unit}</span>
-                      </span>
-                    ) : <span className="tabular-nums">{receivedText(l.received)}</span>}
-                    {l.roms_metres != null && <span className="block text-xs text-gray-500 font-normal">ROMS: {numText(l.roms_metres)} m</span>}
-                  </td>
+                  {showReceived && (
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      {entering(l) ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step={l.received_unit === 'pcs' ? 1 : 0.01}
+                            aria-label={`${l.received_unit === 'pcs' ? 'Pieces' : 'Metres'} received: ${l.article || 'this line'}`}
+                            value={valueOf(l)}
+                            onChange={(e) => setReceived((m) => ({ ...m, [l.id]: e.target.value }))}
+                            className="w-24 px-2 py-1 border border-gray-200 rounded text-right tabular-nums font-normal focus:outline-none focus:ring-2 focus:ring-brand/30"
+                          />
+                          <span className="text-xs text-gray-500">{l.received_unit}</span>
+                        </span>
+                      ) : <span className="tabular-nums">{receivedText(l.received)}</span>}
+                      {l.roms_metres != null && <span className="block text-xs text-gray-500 font-normal">ROMS: {numText(l.roms_metres)} m</span>}
+                    </td>
+                  )}
                   <td className="px-3 py-2 whitespace-nowrap">{l.files ? `${l.files} ${l.files === 1 ? 'file' : 'files'}` : '—'}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{statusOf(l.status).label}</td>
                 </tr>
