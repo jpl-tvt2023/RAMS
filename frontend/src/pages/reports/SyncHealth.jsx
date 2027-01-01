@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
@@ -9,11 +9,18 @@ import { getSyncStatus, getSyncRuns, syncNow } from '../../api/sync.api';
 import { useAuth } from '../../context/AuthContext';
 import { PERM } from '../../utils/roles';
 import { formatDateTime } from '../../utils/formatters';
+import { tallyState, realLastError } from '../../utils/tallyState';
 
 // Reports -> Sync health: is the Connector on the office PC checking in, is
 // Tally answering, where each company stands, and every sync run with its
 // errors. "Sync now" asks the Connector for a light sync at its next check-in.
 const STATUS = { ok: ['green', 'OK'], failed: ['red', 'Failed'], running: ['blue', 'Running'] };
+// TallyPrime not open yet is a wait, not a fault: purple, used for nothing else here.
+const TALLY = {
+  answering: { color: 'green', label: 'Tally answering' },
+  closed: { color: 'purple', label: 'TallyPrime not open yet', icon: Clock },
+  error: { color: 'red', label: 'Tally not answering' },
+};
 
 export default function SyncHealth() {
   const { can } = useAuth();
@@ -40,6 +47,9 @@ export default function SyncHealth() {
   };
   const waiting = new Set((runs?.waiting || []).map((w) => w.company_id));
   const c = status?.connector;
+  const tally = TALLY[tallyState(c?.tally)];
+  const tallyClosed = Boolean(c?.online) && tallyState(c?.tally) === 'closed';
+  const lastError = realLastError(c);
 
   return (
     <ReportFrame title="Sync health" help="sync-health" intro="Whether the RAMS Connector on the office PC is checking in, whether Tally answers, where each company stands, and every sync run.">
@@ -49,10 +59,10 @@ export default function SyncHealth() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
               <span><Badge color={c.online ? 'green' : 'red'}>{c.online ? 'Connector online' : 'Connector offline'}</Badge></span>
               <span>{c.name}{c.version ? ` · v${c.version}` : ''} · last seen {formatDateTime(c.last_seen_at)}</span>
-              {c.tally && <span><Badge color={c.tally.reachable ? 'green' : 'red'}>{c.tally.reachable ? 'Tally answering' : 'Tally not answering'}</Badge></span>}
+              {tally && <span><Badge color={tally.color} icon={tally.icon}>{tally.label}{tallyClosed && c.tally.since ? ` (since ${formatDateTime(c.tally.since)})` : ''}</Badge></span>}
               {c.tally?.educational && <span className="text-amber-700">Tally is in Educational mode</span>}
               {c.activity?.state && c.activity.state !== 'idle' && <span className="text-gray-500">Now: {c.activity.state}{c.activity.company ? ` ${c.activity.company}` : ''}</span>}
-              {c.last_error && <span className="text-danger w-full">Last error: {c.last_error}</span>}
+              {lastError && <span className="text-danger w-full">Last error: {lastError}</span>}
             </div>
           ) : <p className="text-sm text-gray-500">No Connector has checked in yet.</p>}
         </section>
@@ -71,7 +81,7 @@ export default function SyncHealth() {
               <tr key={co.id} className="border-b border-gray-100 align-top">
                 <td className={td}><span className="font-medium">{co.code || co.name}</span><p className="text-xs text-gray-400">{co.name}</p></td>
                 <td className={td}>
-                  {!co.loaded_in_tally ? <span className="text-amber-700">Not open in Tally</span>
+                  {!co.loaded_in_tally ? <span className={tallyClosed ? 'text-gray-500' : 'text-amber-700'}>Not open in Tally</span>
                     : !co.sync.backfillDone ? 'First backfill running'
                       : co.pending ? 'Changes waiting in Tally' : <span className="text-green-700">Up to date</span>}
                 </td>

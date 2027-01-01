@@ -17,6 +17,7 @@ const { createLogger } = require('./logger');
 const { createApiClient } = require('./api/client');
 const { createDryRunApi } = require('./api/dryRun');
 const { createService } = require('./run');
+const { holdInstanceLock } = require('./instanceLock');
 const { syncCompany } = require('./sync');
 const { ROMS_GO_LIVE } = require('./config');
 const { previousFyStart, todayIso, readJson, writeJson, mdTable } = require('./util');
@@ -137,6 +138,14 @@ const matches = (wanted, ...values) => !wanted.length
 const commands = {
   async run(args) {
     const { config, file, found, tally } = connector(args);
+    // The scheduled task re-fires every 5 minutes to restart a stopped
+    // Connector; when one is already running this copy simply leaves (to the
+    // console only, or the log would fill with it).
+    const lock = await holdInstanceLock(config.logDir);
+    if (!lock) {
+      log(`A RAMS Connector is already running for ${found ? file : 'these settings'}; this copy exits.`);
+      return;
+    }
     const logger = createLogger({ dir: config.logDir, keepDays: config.keepLogDays });
     logger(`Settings: ${found ? file : 'defaults (no connector.json found)'}`);
     const api = createApiClient({ apiUrl: config.apiUrl, token: config.token });
@@ -174,6 +183,14 @@ const commands = {
       return;
     }
 
+    // Never alongside the service for the same install: two syncs of one
+    // company would abandon each other's runs. While this one-off sync runs
+    // (Setup's "load Tally now"), the service's 5-minute restart finds the
+    // lock taken and simply tries again later.
+    if (!(await holdInstanceLock(config.logDir))) {
+      throw new Error('The RAMS Connector is already running on this PC and syncs by itself. '
+        + 'To sync now, use "Sync now" in RAMS, or stop the Connector first (uninstall-service.ps1, or end the "RAMS Connector" task).');
+    }
     const api = createApiClient({ apiUrl: config.apiUrl, token: config.token });
     const service = createService({ cfg: config, tally, api, log: logger });
     await service.checkTally({ force: true });

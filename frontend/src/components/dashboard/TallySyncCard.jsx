@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, AlertTriangle } from 'lucide-react';
+import { RefreshCw, AlertTriangle, Clock } from 'lucide-react';
 import Badge from '../ui/Badge';
 import { getSyncStatus } from '../../api/sync.api';
 import { formatDateTime, formatDay } from '../../utils/formatters';
+import { tallyState } from '../../utils/tallyState';
 import { FIT_SCREEN, STICKY_HEAD, HEAD_PLAIN } from '../ui/tableBox';
 import TableScroll from '../ui/TableScroll';
 
@@ -31,6 +32,7 @@ function ConnectorLine({ connector }) {
     return <p className="text-sm text-gray-500">No Connector has reported yet.</p>;
   }
   const { online, tally, activity } = connector;
+  const state = tallyState(tally);
   return (
     <div className="space-y-1 text-sm">
       <p className="flex items-center gap-2">
@@ -40,10 +42,19 @@ function ConnectorLine({ connector }) {
           {connector.name}{connector.version ? ` · v${connector.version}` : ''} · last seen {formatDateTime(connector.last_seen_at)}
         </span>
       </p>
-      {online && tally && (
-        <p className={tally.reachable ? 'text-gray-500' : 'text-danger'}>
-          {tally.reachable ? 'Tally is answering.' : `Tally is not answering${tally.message ? `: ${tally.message}` : '.'}`}
+      {online && state === 'answering' && <p className="text-gray-500">Tally is answering.</p>}
+      {/* Purple: the only colour nothing else on this card uses. */}
+      {online && state === 'closed' && (
+        <p className="flex items-center gap-1.5 text-purple-700">
+          <Clock size={14} aria-hidden="true" className="shrink-0" />
+          <span>
+            TallyPrime isn’t open yet on the office PC{tally.since ? ` (since ${formatDateTime(tally.since)})` : ''}.
+            {' '}RAMS syncs within a minute of it opening. Nothing to fix.
+          </span>
         </p>
+      )}
+      {online && state === 'error' && (
+        <p className="text-danger">Tally is not answering{tally.message ? `: ${tally.message}` : '.'}</p>
       )}
       {online && tally?.educational && (
         <p className="flex items-center gap-1.5 text-amber-700">
@@ -73,6 +84,9 @@ export default function TallySyncCard({ isAdmin = false }) {
   }, []);
 
   const { data, error, loaded } = result;
+  // While TallyPrime is closed no company is loaded: the Connector line says
+  // so once, instead of "Not loaded in Tally" on every row.
+  const tallyClosed = Boolean(data?.connector?.online) && tallyState(data.connector.tally) === 'closed';
 
   return (
     <section className="bg-white rounded-xl border border-gray-200 p-4 mt-6" aria-labelledby="tally-sync-heading">
@@ -114,7 +128,7 @@ export default function TallySyncCard({ isAdmin = false }) {
                         <td className="py-2 pr-4">
                           <span className="font-semibold text-gray-900">{c.code || '—'}</span>{' '}
                           <span className="text-gray-500">{c.name}</span>
-                          {!c.loaded_in_tally && <p className="text-xs text-amber-700">Not loaded in Tally</p>}
+                          {!c.loaded_in_tally && !tallyClosed && <p className="text-xs text-amber-700">Not loaded in Tally</p>}
                         </td>
                         <td className="py-2 pr-4 tabular-nums">{c.vouchers.toLocaleString('en-IN')}</td>
                         <td className="py-2 pr-4">

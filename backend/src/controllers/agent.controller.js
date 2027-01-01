@@ -264,7 +264,7 @@ async function startRun(req, res, next) {
 async function openRun(req) {
   const id = int(req.params.id);
   const { rows: [run] } = await db.execute({
-    sql: `SELECT r.*, c.name AS company_name, c.gstin AS company_gstin, c.sync_enabled
+    sql: `SELECT r.*, c.name AS company_name, c.code AS company_code, c.gstin AS company_gstin, c.sync_enabled
             FROM tally_sync_runs r JOIN tally_companies c ON c.id = r.company_id
            WHERE r.id = ?`,
     args: [id],
@@ -324,12 +324,58 @@ const MASTERS = {
 
 const sameValue = (a, b) => String(a ?? '') === String(b ?? '');
 
+const KIND_WORD = {
+  groups: 'Group', ledgers: 'Ledger', stockItems: 'Stock item', voucherTypes: 'Voucher type',
+};
+// How much of a masters push the audit row keeps: enough to see what Tally
+// changed (or what the Connector reads differently), never a wall of rows.
+const AUDIT_MAX_CHANGES = 100;
+const AUDIT_MAX_RENAMES_SAID = 5;
+
+// Where mirrored vouchers (not deleted) carry each kind's names. A rename is
+// only worth a full re-sync when one of these still holds the old name: that
+// is the staleness a re-sync fixes. Each query takes (company_id, ...names).
+const NAME_HOLDERS = {
+  ledgers: [
+    (ph) => `SELECT 1 FROM tally_vch_ledger_lines x JOIN tally_vouchers v ON v.id = x.voucher_id
+              WHERE v.company_id = ? AND v.deleted_at IS NULL AND x.ledger IN (${ph}) LIMIT 1`,
+    (ph) => `SELECT 1 FROM tally_vch_bill_allocations x JOIN tally_vouchers v ON v.id = x.voucher_id
+              WHERE v.company_id = ? AND v.deleted_at IS NULL AND x.ledger IN (${ph}) LIMIT 1`,
+    (ph) => `SELECT 1 FROM tally_vouchers v WHERE v.company_id = ? AND v.deleted_at IS NULL AND v.party IN (${ph}) LIMIT 1`,
+  ],
+  stockItems: [
+    (ph) => `SELECT 1 FROM tally_vch_inventory_lines x JOIN tally_vouchers v ON v.id = x.voucher_id
+              WHERE v.company_id = ? AND v.deleted_at IS NULL AND x.item IN (${ph}) LIMIT 1`,
+  ],
+  voucherTypes: [
+    (ph) => `SELECT 1 FROM tally_vouchers v WHERE v.company_id = ? AND v.deleted_at IS NULL AND v.voucher_type IN (${ph}) LIMIT 1`,
+  ],
+};
+
+// Does any mirrored voucher still carry one of these old names?
+async function oldNamesMirrored(companyId, renames) {
+  for (const [kind, queries] of Object.entries(NAME_HOLDERS)) {
+    const names = [...new Set(renames.filter((r) => r.kind === kind).map((r) => r.from))];
+    for (const part of chunks(names, 200)) {
+      for (const sql of queries) {
+        const { rows } = await db.execute({ sql: sql(placeholders(part.length)), args: [companyId, ...part] });
+        if (rows.length) return true;
+      }
+    }
+  }
+  return false;
+}
+
 // POST /api/agent/runs/:id/masters { groups?, ledgers?, stockItems?, voucherTypes?, ledgerReading? }
 // Each list sent is COMPLETE, so what it lacks was deleted in Tally. A kind the
 // Connector could not read is simply left out, and nothing of it is touched.
 // A master is left alone only when everything about it is unchanged -- a
 // Connector that reads a field better corrects the stored row even though
 // Tally's AlterID hasn't moved.
+//
+// Answers { upserted, unchanged, deleted, renamed, renames: [{kind, from, to}],
+// resync }. When a master already stored changed, or one was deleted, one
+// TALLY_MASTERS_CHANGED audit row lists each changed field (old -> new).
 async function masters(req, res, next) {
   try {
     const run = await openRun(req);
@@ -337,6 +383,10 @@ async function masters(req, res, next) {
     const reading = Number(body.ledgerReading) || 0;
     const stmts = [];
     const result = { upserted: 0, unchanged: 0, deleted: 0, renamed: 0 };
+    const renames = [];
+    const changes = [];
+    let changed = 0;
+    let added = 0;
 
     for (const [key, spec] of Object.entries(MASTERS)) {
       const list = body[key];
@@ -369,11 +419,26 @@ async function masters(req, res, next) {
           }
         }
         if (before && !before.deleted_at) {
-          if (spec.renames && before.name !== values[0]) result.renamed++;
-          if (spec.cols.every((col, i) => sameValue(before[col], values[i]))) {
+          if (spec.renames && before.name !== values[0]) {
+            result.renamed++;
+            renames.push({ kind: key, from: before.name, to: values[0] });
+          }
+          const differs = spec.cols.filter((col, i) => !sameValue(before[col], values[i]));
+          if (!differs.length) {
             result.unchanged++;
             continue;
           }
+          changed++;
+          for (const col of differs) {
+            if (changes.length >= AUDIT_MAX_CHANGES) break;
+            changes.push({
+              field: `${KIND_WORD[key]} "${before.name}" ${col}`,
+              old: before[col] ?? null,
+              new: values[spec.cols.indexOf(col)] ?? null,
+            });
+          }
+        } else {
+          added++;
         }
         stmts.push({ sql: upsert, args: [run.company_id, guid, ...values] });
         result.upserted++;
@@ -393,17 +458,42 @@ async function masters(req, res, next) {
       args: [result.upserted, result.deleted, run.id],
     });
     // A rename leaves the old name on mirrored voucher lines. Pull everything
-    // again -- unless this run is already doing that from the start.
+    // again -- unless this run is already doing that from the start, or no
+    // mirrored voucher carries an old name (nothing would change).
     const state = await stateOf(db, run.company_id);
     const pullingAllAnyway = (run.kind === 'resync' || run.kind === 'backfill') && state.backfill_through == null;
-    if (result.renamed && !pullingAllAnyway) {
+    const resync = renames.length > 0 && !pullingAllAnyway && await oldNamesMirrored(run.company_id, renames);
+    if (resync) {
       stmts.push({
         sql: "UPDATE tally_sync_state SET needs_resync = 1, updated_at = datetime('now') WHERE company_id = ?",
         args: [run.company_id],
       });
     }
     await db.batch(stmts, 'write');
-    res.json(result);
+
+    if (changed || result.deleted) {
+      const said = renames.slice(0, AUDIT_MAX_RENAMES_SAID).map((r) => `"${r.from}" → "${r.to}"`).join(', ');
+      const more = renames.length > AUDIT_MAX_RENAMES_SAID ? ` and ${renames.length - AUDIT_MAX_RENAMES_SAID} more` : '';
+      const parts = [`${changed} changed`];
+      if (added) parts.push(`${added} added`);
+      if (result.deleted) parts.push(`${result.deleted} deleted`);
+      let description = `Tally masters of ${run.company_code || run.company_name} (${run.kind} sync): ${parts.join(', ')}`;
+      if (renames.length) {
+        description += `; ${renames.length} renamed: ${said}${more}`;
+        if (resync) description += '. A full re-sync is due.';
+        else if (!pullingAllAnyway) description += '. No re-sync needed: no voucher carries the old names.';
+      }
+      try {
+        await logAction({
+          actionType: 'TALLY_MASTERS_CHANGED', entityType: 'tally_company', entityId: run.company_id,
+          entityRef: `sync run ${run.id}`, description, changes,
+        });
+      } catch (e) {
+        // The masters are stored; a lost audit row must not make the Connector resend them.
+        console.warn(`Masters audit row not written for run ${run.id}: ${e.message}`);
+      }
+    }
+    res.json({ ...result, renames: renames.slice(0, 20), resync });
   } catch (err) { sendError(res, next, err); }
 }
 

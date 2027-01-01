@@ -45,6 +45,9 @@ fs.writeFileSync(path.join(out, 'rams-connector.cmd'), [
 ].join('\r\n'));
 // Opened from inside the zip, Windows copies only this file to a temp folder:
 // say to unzip first. `start` lets this window close while setup runs.
+// Setup's PowerShell runs through conhost --headless: Windows 11 would show
+// its console in Windows Terminal (which ignores -WindowStyle Hidden) behind
+// the setup window, and closing that console would kill setup.
 fs.writeFileSync(path.join(out, 'Setup RAMS Connector.cmd'), [
   '@echo off',
   'rem Double-click to connect TallyPrime on this PC to RAMS. RAMS only reads Tally.',
@@ -54,7 +57,11 @@ fs.writeFileSync(path.join(out, 'Setup RAMS Connector.cmd'), [
   '  pause',
   '  exit /b 1',
   ')',
-  'start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0setup.ps1"',
+  'if exist "%SystemRoot%\\System32\\conhost.exe" (',
+  '  start "" "%SystemRoot%\\System32\\conhost.exe" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0setup.ps1"',
+  ') else (',
+  '  start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0setup.ps1"',
+  ')',
   '',
 ].join('\r\n'));
 execSync('npm ci --omit=dev --no-audit --no-fund', { cwd: out, stdio: 'inherit' });

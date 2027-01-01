@@ -238,7 +238,8 @@ export const syncHealthHelp = {
       title: 'Find out why data looks old',
       steps: [
         'Connector offline: the office PC is off or asleep, or the Connector isn’t running there.',
-        'Tally not answering: TallyPrime isn’t open on that PC.',
+        'TallyPrime not open yet (purple): nobody has opened TallyPrime on that PC yet. The Connector syncs within a minute of it opening.',
+        'Tally not answering (red): TallyPrime is stuck, or something else answers on its port. Restart TallyPrime on that PC.',
         'Not open in Tally: that company isn’t loaded in Tally. Open it.',
         'A failed run shows its error. The Connector tries again at its next check-in.',
       ],
