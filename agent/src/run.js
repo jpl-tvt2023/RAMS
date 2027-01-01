@@ -53,10 +53,24 @@ function createService({ cfg, tally, api, log = () => {}, now = () => new Date()
     return t >= since && t - since < ms;
   };
 
+  // A Tally problem is logged when it starts or changes, not at every check.
+  const tallyTrouble = (message) => {
+    const repeat = state.lastError === `Tally: ${message}`;
+    state.lastError = `Tally: ${message}`;
+    if (!repeat) (log.error || log)(`Tally: ${message}`);
+  };
+
   // Is Tally answering, and which companies are loaded with what counters.
+  //
+  // Nothing listening on Tally's port means TallyPrime isn't open yet (the
+  // Connector starts when Windows signs in, usually before anyone opens
+  // Tally). That is a wait, not a fault: it is logged once as INFO, is not
+  // the Connector's last error, and is checked every minute instead of every
+  // tallyCheckMinutes, so a sync starts within a minute of Tally opening.
   async function checkTally({ force = false } = {}) {
     const t = now().getTime();
-    if (!force && within(state.lastTallyCheck, cfg.tallyCheckMinutes * 60000)) return state.tally;
+    const every = state.tally.waiting ? Math.min(1, cfg.tallyCheckMinutes) : cfg.tallyCheckMinutes;
+    if (!force && within(state.lastTallyCheck, every * 60000)) return state.tally;
     state.lastTallyCheck = t;
     try {
       const ping = await tally.ping();
@@ -71,12 +85,36 @@ function createService({ cfg, tally, api, log = () => {}, now = () => new Date()
           log(`Licence check failed: ${e.message}`);
         }
       }
-      state.tally = { ...state.tally, reachable: true, message: '', checkedAt: now().toISOString() };
+      if (state.tally.waiting) {
+        const mins = Math.max(0, Math.round((t - Date.parse(state.tally.since)) / 60000));
+        log(`TallyPrime is answering on ${tally.where} (waited ${mins} min). Syncing resumes.`);
+      }
+      state.tally = {
+        ...state.tally, reachable: true, waiting: false, since: null, code: null, message: '', checkedAt: now().toISOString(),
+      };
       recovered('Tally');
     } catch (e) {
       state.live = [];
-      state.tally = { ...state.tally, reachable: false, message: e.message, checkedAt: now().toISOString() };
-      fail(`Tally: ${e.message}`);
+      if (e.code === 'UNREACHABLE') {
+        if (!state.tally.waiting) {
+          log(`TallyPrime isn't open yet (nothing answers on ${tally.where}). Checking every minute; syncing starts as soon as it opens.`);
+        }
+        state.tally = {
+          ...state.tally,
+          reachable: false,
+          waiting: true,
+          since: state.tally.waiting ? state.tally.since : now().toISOString(),
+          code: e.code,
+          message: e.message,
+          checkedAt: now().toISOString(),
+        };
+        recovered('Tally');
+      } else {
+        state.tally = {
+          ...state.tally, reachable: false, waiting: false, since: null, code: e.code || null, message: e.message, checkedAt: now().toISOString(),
+        };
+        tallyTrouble(e.message);
+      }
     }
     return state.tally;
   }

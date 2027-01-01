@@ -165,14 +165,16 @@ On the office PC, `C:\RAMS\Connector\rams-connector.cmd status` lists every comp
 | Connector status (office PC) | `C:\RAMS\Connector\rams-connector.cmd status` |
 | One sync now (office PC) | `C:\RAMS\Connector\rams-connector.cmd sync` |
 | Remove the Connector (office PC) | in `C:\RAMS\Connector`: `powershell -ExecutionPolicy Bypass -File .\uninstall-service.ps1` |
-| Rebuild the Connector zip | `cd "D:\My Projects\RAMS\agent"; npm run package; Compress-Archive -Path (Get-ChildItem dist\rams-connector \| Where-Object Name -ne 'out').FullName -DestinationPath dist\RAMS-Connector-0.8.0.zip -Force` (the zip lands in `agent\dist`, next to the folder) |
+| Rebuild the Connector zip | `cd "D:\My Projects\RAMS\agent"; npm run package; Compress-Archive -Path (Get-ChildItem dist\rams-connector \| Where-Object Name -ne 'out').FullName -DestinationPath dist\RAMS-Connector-0.8.1.zip -Force` (the zip lands in `agent\dist`, next to the folder) |
 
 **When something is wrong:**
 
 | You see | Why | Do |
 |---|---|---|
-| Dashboard: *Connector offline* | The office PC is off or asleep, or Windows was signed out | Sign in on that PC. The Connector starts by itself and catches up. Or run Setup again |
-| Dashboard: *Tally not answering* | TallyPrime is closed, or its companies aren't open | Open TallyPrime and the companies |
+| Dashboard: *Connector offline* | The office PC is off or asleep, or Windows was signed out | Sign in on that PC. The Connector starts by itself and catches up; if it ever stops, the task starts it again within 5 minutes. Or run Setup again |
+| Dashboard, purple: *TallyPrime isn't open yet* | Normal before anyone opens TallyPrime (the Connector starts at sign-in) | Nothing. It checks every minute and syncs within a minute of TallyPrime opening |
+| Dashboard, red: *Tally is not answering* | TallyPrime is stuck, or something else answers on port 9000 | Restart TallyPrime and open the companies |
+| A black *Connector* window on the office PC | Connector 0.8.0 or older (Windows Terminal ignores "hidden") | Don't close it. Install 0.8.1 (run its Setup once): it has no window |
 | Match review: *ROMS isn't connected* | `ROMS_API_URL` / `ROMS_INTEGRATION_TOKEN` missing in `rams` Production, or not redeployed | Step 4.5 |
 | *ROMS refused RAMS's integration token* | The two Vercel projects have different tokens | Make one token (4.3), set it in both, and redeploy both |
 | ROMS says *The integration is not configured* | `INTEGRATION_TOKEN` missing in ROMS Production, or not redeployed | Step 4.4 |

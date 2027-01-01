@@ -66,6 +66,57 @@ describe('TallySyncCard', () => {
     expect(screen.queryByRole('link', { name: 'Tally companies' })).toBeNull();
   });
 
+  const connector = (tally, extra = {}) => ({
+    name: 'Office PC', version: '0.8.1', last_seen_at: '2026-12-31 04:30:00', online: true,
+    tally, activity: { state: 'idle' }, last_error: null, ...extra,
+  });
+
+  test('TallyPrime not open yet is a calm purple line with its start time, and no row says "Not loaded in Tally"', async () => {
+    syncApi.getSyncStatus.mockResolvedValue({
+      sync_from: '2026-06-08',
+      connector: connector({
+        reachable: false, waiting: true, code: 'UNREACHABLE', since: '2026-12-31T04:26:00.000Z',
+        message: 'Nothing is listening on 127.0.0.1:9000. Is TallyPrime open…?',
+      }),
+      companies: [company({ loaded_in_tally: false }), company({ id: 2, code: 'HR', loaded_in_tally: false })],
+    });
+    renderCard({ isAdmin: true });
+    const line = await screen.findByText(/TallyPrime isn’t open yet on the office PC/);
+    expect(line).toHaveTextContent('(since 31 Dec 2026, 09:56 am)');
+    expect(line).toHaveTextContent('RAMS syncs within a minute of it opening. Nothing to fix.');
+    expect(line.closest('p')).toHaveClass('text-purple-700');
+    expect(screen.queryByText(/Tally is not answering/)).toBeNull();
+    expect(screen.queryByText('Not loaded in Tally')).toBeNull();
+  });
+
+  test('an older Connector (no "waiting") saying nothing is listening reads the same way', async () => {
+    syncApi.getSyncStatus.mockResolvedValue({
+      sync_from: '2026-06-08',
+      connector: connector(
+        { reachable: false, message: 'Nothing is listening on 127.0.0.1:9000. Is TallyPrime open…?' },
+        { version: '0.8.0', last_error: 'Tally: Nothing is listening on 127.0.0.1:9000.' },
+      ),
+      companies: [company({ loaded_in_tally: false })],
+    });
+    renderCard({ isAdmin: true });
+    const line = await screen.findByText(/TallyPrime isn’t open yet on the office PC\./);
+    expect(line).not.toHaveTextContent('since');
+    expect(screen.queryByText(/Tally is not answering/)).toBeNull();
+  });
+
+  test('a real Tally fault stays red with its message, and unloaded companies are still flagged', async () => {
+    syncApi.getSyncStatus.mockResolvedValue({
+      sync_from: '2026-06-08',
+      connector: connector({ reachable: false, waiting: false, code: 'TIMEOUT', message: 'Tally did not answer within 300 s' }),
+      companies: [company({ loaded_in_tally: false })],
+    });
+    renderCard({ isAdmin: true });
+    const line = await screen.findByText('Tally is not answering: Tally did not answer within 300 s');
+    expect(line).toHaveClass('text-danger');
+    expect(screen.queryByText(/isn’t open yet/)).toBeNull();
+    expect(screen.getByText('Not loaded in Tally')).toBeInTheDocument();
+  });
+
   test('before any Connector has reported', async () => {
     syncApi.getSyncStatus.mockResolvedValue({ sync_from: '2026-06-08', connector: null, companies: [] });
     renderCard({ isAdmin: true });

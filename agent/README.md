@@ -27,7 +27,7 @@ Reads TallyPrime over its local XML port (`127.0.0.1:9000`) and **never writes t
 3. On that PC, signed in as the user who runs Tally, double-click **Setup RAMS Connector**. Its window (`setup.ps1`):
    - checks that Tally answers and which companies are open, and says how to fix it if not (TallyPrime's Client/Server configuration, port 9000)
    - checks the Connector code with RAMS (`check`), before saving it in `%ProgramData%\RAMS\connector.json`, so a wrong code never replaces a good one
-   - runs `install-service.ps1`: copies the Connector to `C:\RAMS\Connector` and adds the scheduled task **RAMS Connector**, which starts at sign-in in a hidden window and restarts if it stops
+   - runs `install-service.ps1`: copies the Connector to `C:\RAMS\Connector` and adds the scheduled task **RAMS Connector**, which starts at sign-in with no window (`conhost --headless`; Windows 11 shows a "hidden" PowerShell window in Windows Terminal) and fires again every 5 minutes, so a stopped Connector is back within 5 minutes. A second copy for the same install refuses to start (a named-pipe lock), and a one-off `sync` refuses while the service runs. To see it's running: `rams-connector status`, or today's file in `%ProgramData%\RAMS\logs`
    - the first time, loads all of Tally into RAMS (`sync --kind resync`), then starts the task
 
    Running it again checks the connection, or takes a new code. `install-service.ps1` can still be run by hand.

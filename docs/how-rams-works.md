@@ -57,6 +57,8 @@ Royal Mart keeps its **accounts in Tally** and its **marketplace orders in ROMS*
 - **Once after office hours:** a full check, which also catches anything deleted in Tally.
 
 **If the office PC or Tally is off,** nothing is lost. RAMS keeps showing the last data it had, and the **Tally sync** card on the Dashboard says so. When the PC comes back, the Connector catches up with everything that changed.
+- First thing in the morning the card often says, in purple, **TallyPrime isn't open yet**. That's normal: the Connector starts as soon as someone signs in to the PC, usually before Tally is opened. It checks every minute and syncs within a minute of Tally opening.
+- The Connector runs in the background with no window, so nobody can close it by mistake. If it ever stops, Windows starts it again within 5 minutes.
 
 **After each sync, RAMS matches again,** and then auto-fill writes what's due (if it is switched on).
 

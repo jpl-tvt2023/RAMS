@@ -72,12 +72,12 @@ async function startRams({ name, syncFrom = '2026-04-01', matchFrom = syncFrom }
 
 // The mock Tally on a free port: { server, port, requests, close }. Every
 // request it answers is described (requests.js describeRequest) in `requests`.
-async function startMockTally(dataset) {
+async function startMockTally(dataset, { port = 0 } = {}) {
   const { createMockTally } = require('../../mock/server');
   const { describeRequest } = require('../../src/tally/requests');
   const requests = [];
   const server = createMockTally({ dataset, onRequest: (body) => requests.push(describeRequest(body)) });
-  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  await new Promise((resolve) => { server.listen(port, '127.0.0.1', resolve); });
   return {
     server,
     port: server.address().port,

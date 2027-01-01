@@ -236,13 +236,17 @@ describe('POST /api/agent/runs/:id/masters', () => {
       stockItems: [{ guid: 'S1', name: 'RMWB003001', baseUnits: 'Pcs', hsn: '6505', alterId: 1 }],
       voucherTypes: [{ guid: 'T1', name: 'Sales', parent: 'Sales', reserved: 'Sales', active: true, alterId: 1 }],
     });
-    expect(first.body).toEqual({ upserted: 5, unchanged: 0, deleted: 0, renamed: 0 });
+    expect(first.body).toEqual({
+      upserted: 5, unchanged: 0, deleted: 0, renamed: 0, renames: [], resync: false,
+    });
     expect(await one('SELECT gstin, gstins, is_bill_wise FROM tally_ledgers WHERE company_id = ? AND guid = ?', [c.id, 'L1']))
       .toMatchObject({ gstin: '06AAICB1234C1Z5', gstins: '["06AAICB1234C1Z5"]', is_bill_wise: 1 });
 
     // Only ledgers this time: the other kinds are left alone.
     const second = await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [ledger('L1', 'Blinkit')] });
-    expect(second.body).toEqual({ upserted: 0, unchanged: 1, deleted: 1, renamed: 0 });
+    expect(second.body).toEqual({
+      upserted: 0, unchanged: 1, deleted: 1, renamed: 0, renames: [], resync: false,
+    });
     expect((await one('SELECT deleted_at FROM tally_ledgers WHERE guid = ? AND company_id = ?', ['L2', c.id])).deleted_at).toBeTruthy();
     expect((await one('SELECT deleted_at FROM tally_groups WHERE guid = ? AND company_id = ?', ['G1', c.id])).deleted_at).toBeNull();
 
@@ -262,9 +266,56 @@ describe('POST /api/agent/runs/:id/masters', () => {
     await agentPost(agent.token, `/runs/${run}/finish`, { ok: true, backfillDone: true });
 
     run = await startRun(agent, c.id, 'light');
+    // A mirrored voucher carries the old name (the helper's party is "Blinkit Commerce").
+    expect((await agentPost(agent.token, `/runs/${run}/vouchers`, { vouchers: [voucher(`${c.guid}-r1`, 7)] })).status).toBe(200);
     const res = await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [ledger('L1', 'Blinkit India', 3)] });
-    expect(res.body.renamed).toBe(1);
+    expect(res.body).toMatchObject({
+      renamed: 1, resync: true, renames: [{ kind: 'ledgers', from: 'Blinkit Commerce', to: 'Blinkit India' }],
+    });
     expect((await syncOf(c.id)).needs_resync).toBe(1);
+    const audit = await one("SELECT * FROM audit_logs WHERE action_type = 'TALLY_MASTERS_CHANGED' AND entity_id = ? ORDER BY id DESC", [c.id]);
+    expect(audit.description).toMatch(/1 renamed: "Blinkit Commerce" → "Blinkit India"\. A full re-sync is due\./);
+  });
+
+  test('a rename that no mirrored voucher carries the old name of needs no resync', async () => {
+    const [c] = await enabledCompanies(agent, admin, [tallyCompany()]);
+    await backfilled(agent, c.id);
+    let run = await startRun(agent, c.id, 'light');
+    await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [ledger('L1', 'Tcs Cgst'), ledger('L2', 'Blinkit Commerce')] });
+    await agentPost(agent.token, `/runs/${run}/vouchers`, { vouchers: [voucher(`${c.guid}-n1`, 8)] });
+    await agentPost(agent.token, `/runs/${run}/finish`, { ok: true });
+
+    run = await startRun(agent, c.id, 'heavy');
+    const res = await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [ledger('L1', 'TCS Cgst'), ledger('L2', 'Blinkit Commerce')] });
+    expect(res.body).toMatchObject({ renamed: 1, resync: false, upserted: 1, unchanged: 1 });
+    expect((await syncOf(c.id)).needs_resync).toBe(0);
+    const audit = await one("SELECT * FROM audit_logs WHERE action_type = 'TALLY_MASTERS_CHANGED' AND entity_id = ? ORDER BY id DESC", [c.id]);
+    expect(audit.description).toBe('Tally masters of MH (heavy sync): 1 changed; 1 renamed: "Tcs Cgst" → "TCS Cgst". No re-sync needed: no voucher carries the old names.');
+    expect(JSON.parse(audit.changes)).toEqual([{ field: 'Ledger "Tcs Cgst" name', old: 'Tcs Cgst', new: 'TCS Cgst' }]);
+  });
+
+  test('a changed master is audited field by field; an unchanged push or only new masters write no audit row', async () => {
+    const [c] = await enabledCompanies(agent, admin, [tallyCompany()]);
+    await backfilled(agent, c.id);
+    const run = await startRun(agent, c.id, 'light');
+    const count = async () => Number((await one("SELECT COUNT(*) AS n FROM audit_logs WHERE action_type = 'TALLY_MASTERS_CHANGED' AND entity_id = ?", [c.id])).n);
+    await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [ledger('L1', 'Blinkit')] });
+    expect(await count()).toBe(0); // only new
+
+    const moved = { ...ledger('L1', 'Blinkit', 2), parent: 'Sundry Creditors' };
+    const res = await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [moved, ledger('L2', 'Zepto')] });
+    expect(res.body).toMatchObject({ upserted: 2, renamed: 0, resync: false });
+    expect(await count()).toBe(1);
+    const audit = await one("SELECT * FROM audit_logs WHERE action_type = 'TALLY_MASTERS_CHANGED' AND entity_id = ?", [c.id]);
+    expect(audit.description).toBe('Tally masters of MH (light sync): 1 changed, 1 added');
+    expect(audit.entity_ref).toBe(`sync run ${run}`);
+    expect(JSON.parse(audit.changes)).toEqual([
+      { field: 'Ledger "Blinkit" parent', old: 'Sundry Debtors', new: 'Sundry Creditors' },
+      { field: 'Ledger "Blinkit" alter_id', old: 1, new: 2 },
+    ]);
+
+    await agentPost(agent.token, `/runs/${run}/masters`, { ledgers: [moved, ledger('L2', 'Zepto')] });
+    expect(await count()).toBe(1);
   });
 
   test('refuses a list with a record that has no GUID', async () => {

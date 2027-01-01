@@ -372,4 +372,23 @@ describe('Sync health', () => {
     expect(await screen.findByText('Up to date')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sync now/ })).not.toBeInTheDocument();
   });
+
+  test('TallyPrime not open yet is a purple badge, and an older Connector’s "nothing is listening" is not shown as an error', async () => {
+    sync.getSyncStatus.mockResolvedValue({
+      ...STATUS,
+      connector: {
+        ...STATUS.connector,
+        version: '0.8.0',
+        tally: { reachable: false, message: 'Nothing is listening on 127.0.0.1:9000.' },
+        last_error: 'Tally: Nothing is listening on 127.0.0.1:9000.',
+      },
+      companies: [{ ...STATUS.companies[0], loaded_in_tally: false }],
+    });
+    renderWithProviders(<SyncHealth />, { user: VIEWER });
+    const badge = await screen.findByText('TallyPrime not open yet');
+    expect(badge).toHaveClass('bg-purple-100');
+    expect(screen.queryByText('Tally not answering')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Last error/)).not.toBeInTheDocument();
+    expect(screen.getByText('Not open in Tally')).toHaveClass('text-gray-500');
+  });
 });

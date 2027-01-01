@@ -23,9 +23,13 @@ const setSchedule = (sql) => rams.db.execute(`UPDATE sync_settings SET ${sql} WH
 
 let rams;
 let mock;
+let mockPort;
 let books;
 let service;
 let clock;
+// What the service logged: [level, message].
+const logged = [];
+const log = Object.assign((m) => logged.push(['INFO', m]), { error: (m) => logged.push(['ERROR', m]) });
 const runsCount = async () => Number((await rams.one('SELECT COUNT(*) AS n FROM tally_sync_runs')).n);
 
 describeIf('rams-connector run', () => {
@@ -34,11 +38,13 @@ describeIf('rams-connector run', () => {
     await setSchedule("office_days = '0,1,2,3,4,5,6', heavy_after = '23:59'");
     books = editBooks(buildDataset());
     mock = await startMockTally(books.dataset);
+    mockPort = mock.port;
     clock = at(5);
     service = createService({
       cfg,
       tally: createTallyClient({ port: mock.port, timeoutMs: 10000 }),
       api: createApiClient({ apiUrl: rams.url, token: rams.token, retries: 0 }),
+      log,
       now: () => clock,
     });
   });
@@ -171,17 +177,72 @@ describeIf('rams-connector run', () => {
     expect(await service.cycle()).toEqual([]);
   });
 
-  test('when Tally stops answering, the heartbeat says so and nothing is synced', async () => {
+  test('when TallyPrime is closed, the Connector waits calmly: one INFO line, no last error, nothing synced', async () => {
     await mock.close();
     mock = null;
+    logged.length = 0;
     clock = new Date(clock.getTime() + 10 * 60000);
     expect(await service.cycle()).toEqual([]);
-    expect(service.state.tally.reachable).toBe(false);
-    expect(service.state.lastError).toMatch(/^Tally: (Nothing is listening|Tally dropped the connection)/);
+    // A kept-alive socket can be dropped first (a real Tally error); the next
+    // check meets the closed port.
+    if (!service.state.tally.waiting) {
+      expect(service.state.lastError).toMatch(/^Tally: Tally dropped the connection/);
+      clock = new Date(clock.getTime() + 10 * 60000);
+      expect(await service.cycle()).toEqual([]);
+    }
+    expect(service.state.tally).toMatchObject({ reachable: false, waiting: true, code: 'UNREACHABLE', since: clock.toISOString() });
+    expect(service.state.lastError).toBeNull();
     const agent = await rams.one('SELECT status FROM agents WHERE last_seen_at IS NOT NULL');
     const status = JSON.parse(agent.status);
-    expect(status.tally.reachable).toBe(false);
+    expect(status.tally).toMatchObject({ reachable: false, waiting: true, since: clock.toISOString() });
+    expect(status.tally.message).toMatch(/Nothing is listening/);
     expect(status.companies).toEqual([]);
-    expect(status.lastError).toBe(service.state.lastError);
+    expect(status.lastError).toBeNull();
+    const waits = logged.filter(([, m]) => /isn't open yet/.test(m));
+    expect(waits).toEqual([['INFO', expect.stringContaining('Checking every minute')]]);
+    expect(logged.filter(([level, m]) => level === 'ERROR' && /Nothing is listening/.test(m))).toEqual([]);
+
+    // Still closed a minute later: checked again, the wait goes on, nothing new logged.
+    const since = service.state.tally.since;
+    const checked = service.state.tally.checkedAt;
+    clock = new Date(clock.getTime() + 60000);
+    await service.cycle();
+    expect(service.state.tally.checkedAt).not.toBe(checked);
+    expect(service.state.tally.since).toBe(since);
+    expect(logged.filter(([, m]) => /isn't open yet/.test(m))).toHaveLength(1);
+  });
+
+  test('TallyPrime opening is noticed within a minute, logged once, and syncing goes on', async () => {
+    mock = await startMockTally(books.dataset, { port: mockPort });
+    logged.length = 0;
+    clock = new Date(clock.getTime() + 60000);
+    await service.cycle();
+    expect(service.state.tally).toMatchObject({ reachable: true, waiting: false, since: null });
+    expect(service.state.lastError).toBeNull();
+    expect(logged).toEqual(expect.arrayContaining([['INFO', expect.stringMatching(/^TallyPrime is answering .*waited 2 min/)]]));
+    expect(service.state.live.length).toBeGreaterThan(0);
+  });
+
+  test('a real Tally fault is an ERROR, logged once while it lasts', async () => {
+    await mock.close();
+    // Something that is not Tally answers on its port.
+    const http = require('http');
+    const other = http.createServer((req, res) => { res.end('<html>router login</html>'); });
+    await new Promise((resolve) => { other.listen(mockPort, '127.0.0.1', resolve); });
+    try {
+      logged.length = 0;
+      for (let i = 0; i < 3; i++) {
+        clock = new Date(clock.getTime() + 10 * 60000);
+        await service.cycle();
+      }
+      expect(service.state.tally).toMatchObject({ reachable: false, waiting: false });
+      expect(service.state.lastError).toMatch(/^Tally: Something else answers/);
+      // (Closing the mock can drop a kept-alive socket first: a different fault, logged on its own.)
+      expect(logged.filter(([level, m]) => level === 'ERROR' && /Something else answers/.test(m))).toHaveLength(1);
+    } finally {
+      other.closeAllConnections();
+      await new Promise((resolve) => { other.close(resolve); });
+      mock = null;
+    }
   });
 });

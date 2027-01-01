@@ -14,6 +14,8 @@ if (-not $task) {
   Write-Host 'The RAMS Connector task is not installed.'
   exit 0
 }
+# Disabled first, so its 5-minute trigger cannot start it again meanwhile.
+Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
   ($_.ExecutablePath -and $_.ExecutablePath -like "$InstallDir\*") -or ($_.CommandLine -and $_.CommandLine -like "*$InstallDir\src\cli.js*")

@@ -90,7 +90,12 @@ async function syncCompany({
       typesCache.set(live.guid, got.masters.voucherTypes);
       baseTypeOf = baseTypeResolver(got.masters.voucherTypes);
     }
-    log(`${label}: masters ${res.upserted} stored, ${res.deleted} deleted${res.renamed ? `, ${res.renamed} renamed` : ''}`);
+    // RAMS names the renames (the first 20) and says whether they need a full
+    // re-sync: only when a mirrored voucher still carries an old name.
+    const renames = Array.isArray(res.renames) && res.renames.length
+      ? ` (${res.renames.slice(0, 5).map((r) => `"${r.from}" → "${r.to}"`).join(', ')}${res.renamed > 5 ? ', …' : ''})${res.resync ? ', full re-sync due' : ''}`
+      : '';
+    log(`${label}: masters ${res.upserted} stored, ${res.deleted} deleted${res.renamed ? `, ${res.renamed} renamed${renames}` : ''}`);
   };
 
   const push = async (vouchers) => {
