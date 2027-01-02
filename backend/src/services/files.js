@@ -203,8 +203,12 @@ async function sharedOn(client, blobIds) {
 async function filesFor(client, { vouchers = [] }) {
   const ofVoucher = new Map();
   const found = [];
+  // The company is named too: the index starts with it, and a GUID alone would
+  // read every file row.
+  const companyIds = [...new Set(vouchers.filter(([, g]) => g).map(([c]) => Number(c)))];
   for (const part of chunks([...new Set(vouchers.map(([, g]) => g).filter(Boolean))])) {
-    found.push(...await rowsOf(client, `${SELECT_FILES} WHERE f.voucher_guid IN (${marks(part.length)}) ORDER BY f.id`, part));
+    found.push(...await rowsOf(client, `${SELECT_FILES} WHERE f.company_id IN (${marks(companyIds.length)})
+                                          AND f.voucher_guid IN (${marks(part.length)}) ORDER BY f.id`, [...companyIds, ...part]));
   }
   const shared = await sharedOn(client, found.map((r) => Number(r.blob_id)));
   for (const r of found) {

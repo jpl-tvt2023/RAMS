@@ -128,24 +128,37 @@ async function planAutofill(client, { settings } = {}) {
 
 // ------------------------------------------------------------ what is due
 
-// Per item, by its field's mode: 'write', 'check' (a dry run) or null.
-function actionOf(item, s) {
-  const mode = s[TARGETS[item.target_kind].mode];
-  if (mode === 'auto') return ['to_check', 'checked', 'to_write'].includes(item.state) ? 'write' : null;
-  if (mode === 'approve') return item.state === 'to_write' ? 'write' : item.state === 'to_check' ? 'check' : null;
-  if (mode === 'preview') return item.state === 'to_check' ? 'check' : null;
-  return null;
-}
+// Mode -> what is done with an item in each state: 'write' or 'check' (a dry
+// run). A state not listed waits.
+const ACTIONS = {
+  auto: { to_check: 'write', checked: 'write', to_write: 'write' },
+  approve: { to_check: 'check', to_write: 'write' },
+  preview: { to_check: 'check' },
+};
+const actionsOf = (kind, s) => ACTIONS[s[TARGETS[kind].mode]] || {};
 
+// Per item, by its field's mode: 'write', 'check' or null.
+const actionOf = (item, s) => actionsOf(item.target_kind, s)[item.state] || null;
+
+// The heartbeat asks this every minute, so it names the kinds and only the
+// states the modes act on: idx_autofill_items_state then finds them without
+// reading every item (Turso bills each row read).
 async function openWork(client, s) {
-  const { rows } = await client.execute(`
+  const kinds = Object.keys(TARGETS);
+  const states = [...new Set(kinds.flatMap((k) => Object.keys(actionsOf(k, s))))];
+  if (!states.length) return { write: [], check: [] };
+  const marks = (list) => list.map(() => '?').join(',');
+  const { rows } = await client.execute({
+    sql: `
     SELECT i.*, c.code AS company, r.method, u.name AS approved_by_name
       FROM autofill_items i
       LEFT JOIN tally_companies c ON c.id = i.company_id
       LEFT JOIN match_results r ON r.target_kind = i.target_kind AND r.target_id = i.target_id
       LEFT JOIN users u ON u.id = i.approved_by
-     WHERE i.state IN ('to_check','checked','to_write')
-     ORDER BY i.created_at, i.target_kind, i.po_id, i.target_id`);
+     WHERE i.target_kind IN (${marks(kinds)}) AND i.state IN (${marks(states)})
+     ORDER BY i.created_at, i.target_kind, i.po_id, i.target_id`,
+    args: [...kinds, ...states],
+  });
   const write = [];
   const check = [];
   for (const item of rows) {
@@ -163,11 +176,12 @@ async function autofillDue(client) {
   if (s.bill_mode === 'off' && s.cn_mode === 'off') return { due: false };
   if (!readRomsSettings().configured) return { due: false };
   // Not while a round runs, nor for a while after one failed (ROMS down), so
-  // the Connector doesn't knock every minute.
+  // the Connector doesn't knock every minute. The latest round says both: none
+  // starts while another runs (takeLock).
   const { rows: [busy] } = await client.execute({
-    sql: `SELECT 1 FROM autofill_runs
+    sql: `SELECT 1 FROM (SELECT status, started_at, finished_at FROM autofill_runs ORDER BY id DESC LIMIT 1)
            WHERE (status = 'running' AND started_at > datetime('now', ?))
-              OR (id = (SELECT MAX(id) FROM autofill_runs) AND status = 'failed' AND finished_at > datetime('now', ?))`,
+              OR (status = 'failed' AND finished_at > datetime('now', ?))`,
     args: [`-${STALE_MINUTES} minutes`, `-${RETRY_AFTER_FAILED_MINUTES} minutes`],
   });
   if (busy) return { due: false };

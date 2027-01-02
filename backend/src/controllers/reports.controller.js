@@ -281,11 +281,13 @@ async function transfers(req, res, next) {
       .filter((i) => i.internal && (!companyId || i.company_id === companyId) && matches(q.q, i.number, i.party))
       .sort((a, b) => b.date.localeCompare(a.date));
     const guids = list.map((i) => i.guid);
+    const companyIds = [...new Set(list.map((i) => i.company_id))];
     const qty = new Map();
     if (guids.length) {
       const rows = await rowsOf(`SELECT v.company_id, v.guid, SUM(ABS(l.qty)) AS qty, COUNT(*) AS lines FROM tally_vch_inventory_lines l
                                    JOIN tally_vouchers v ON v.id = l.voucher_id
-                                  WHERE v.guid IN (${guids.map(() => '?').join(',')}) GROUP BY v.company_id, v.guid`, guids);
+                                  WHERE v.company_id IN (${companyIds.map(() => '?').join(',')}) AND v.guid IN (${guids.map(() => '?').join(',')})
+                                  GROUP BY v.company_id, v.guid`, [...companyIds, ...guids]);
       for (const r of rows) qty.set(`${Number(r.company_id)}|${r.guid}`, { qty: Number(r.qty) || 0, lines: Number(r.lines) });
     }
     const out = list.map((i) => ({
