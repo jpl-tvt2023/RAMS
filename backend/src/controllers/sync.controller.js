@@ -7,13 +7,16 @@ const { logAction } = require('../services/auditLog.service');
 // GET /api/sync/status -- all roles. The Dashboard's "Tally sync" card: is the
 // Connector online, does Tally answer, and where each company with sync on
 // stands. Sync health shows the same, with the runs below.
+// Every open Dashboard asks each minute, so the vouchers are not counted here:
+// the number is the one stored as the last run ended (029).
 async function status(req, res, next) {
   try {
     const [connector, { rows: companies }, { rows: lastRuns }] = await Promise.all([
       latestConnector(),
       db.execute(
         `SELECT c.id, c.guid, c.name, c.code, c.state_name, c.gstin, s.*,
-                (SELECT COUNT(*) FROM tally_vouchers v WHERE v.company_id = c.id AND v.deleted_at IS NULL) AS vouchers
+                COALESCE(s.voucher_count,
+                  (SELECT COUNT(*) FROM tally_vouchers v WHERE v.company_id = c.id AND v.deleted_at IS NULL)) AS vouchers
            FROM tally_companies c LEFT JOIN tally_sync_state s ON s.company_id = c.id
           WHERE c.sync_enabled = 1
           ORDER BY c.code, c.name`,

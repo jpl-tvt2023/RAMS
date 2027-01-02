@@ -3,7 +3,7 @@ const app = require('../app');
 const { db } = require('./helpers/db');
 const { signIn, bearer } = require('./helpers/auth');
 const {
-  newAgent, agentPost, tallyCompany, voucher, enabledCompanies, backfilled,
+  newAgent, agentPost, tallyCompany, voucher, enabledCompanies, backfilled, startRun,
 } = require('./helpers/agent');
 
 const status = (token) => bearer(request(app).get('/api/sync/status'), token);
@@ -52,6 +52,32 @@ describe('GET /api/sync/status', () => {
     const res = await status(admin.token);
     expect(res.body.connector.online).toBe(false);
     for (const c of res.body.companies) expect(typeof c.pending).toBe('boolean');
+  });
+
+  // Turso bills every row read, and every open Dashboard asks each minute.
+  test('the voucher count is the one stored as the last run ended, failed runs too', async () => {
+    const agent = await newAgent('Count suite PC');
+    const [c] = await enabledCompanies(agent, admin, [tallyCompany()]);
+    const shown = async () => (await status(admin.token)).body.companies.find((x) => x.id === c.id).vouchers;
+    const stored = async () => (await db.execute({ sql: 'SELECT voucher_count FROM tally_sync_state WHERE company_id = ?', args: [c.id] })).rows[0].voucher_count;
+    const live = async () => Number((await db.execute({ sql: 'SELECT COUNT(*) AS n FROM tally_vouchers WHERE company_id = ? AND deleted_at IS NULL', args: [c.id] })).rows[0].n);
+
+    await backfilled(agent, c.id, { altVchId: 100, altMstId: 50, vouchers: [voucher(`${c.guid}-1`, 5), voucher(`${c.guid}-2`, 6)] });
+    expect(Number(await stored())).toBe(2);
+    expect(await shown()).toBe(2);
+
+    // Not counted again on each request.
+    await db.execute({ sql: "UPDATE tally_vouchers SET deleted_at = datetime('now') WHERE company_id = ? AND guid = ?", args: [c.id, `${c.guid}-1`] });
+    expect(await shown()).toBe(2);
+
+    const run = await startRun(agent, c.id, 'light', 101, 50);
+    expect((await agentPost(agent.token, `/runs/${run}/finish`, { ok: false, errors: ['Tally stopped answering'] })).status).toBe(200);
+    expect(await shown()).toBe(1);
+    expect(await live()).toBe(1);
+
+    // No run has ended yet: counted live.
+    await db.execute({ sql: 'UPDATE tally_sync_state SET voucher_count = NULL WHERE company_id = ?', args: [c.id] });
+    expect(await shown()).toBe(1);
   });
 
   test('needs a sign-in', async () => {

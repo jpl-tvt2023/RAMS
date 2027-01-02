@@ -787,6 +787,13 @@ async function finish(req, res, next) {
           args: [run.company_id],
         });
       }
+      // A failed run may have stored vouchers too, so count after every run.
+      await tx.execute({
+        sql: `UPDATE tally_sync_state SET voucher_count =
+                (SELECT COUNT(*) FROM tally_vouchers WHERE company_id = ? AND deleted_at IS NULL)
+               WHERE company_id = ?`,
+        args: [run.company_id, run.company_id],
+      });
       state = await stateOf(tx, run.company_id);
       await tx.commit();
     } catch (err) {

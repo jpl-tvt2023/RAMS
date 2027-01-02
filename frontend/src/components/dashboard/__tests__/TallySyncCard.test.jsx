@@ -1,5 +1,5 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import TallySyncCard from '../TallySyncCard';
 import * as syncApi from '../../../api/sync.api';
@@ -115,6 +115,34 @@ describe('TallySyncCard', () => {
     expect(line).toHaveClass('text-danger');
     expect(screen.queryByText(/isn’t open yet/)).toBeNull();
     expect(screen.getByText('Not loaded in Tally')).toBeInTheDocument();
+  });
+
+  describe('refreshing', () => {
+    let hidden;
+    const turn = (to) => act(async () => { hidden = to; document.dispatchEvent(new Event('visibilitychange')); });
+    const minutes = (n) => act(async () => { await vi.advanceTimersByTimeAsync(n * 60000); });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      hidden = false;
+      vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+      syncApi.getSyncStatus.mockResolvedValue({ sync_from: '2026-06-08', connector: null, companies: [] });
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    test('every minute while shown, never while hidden, and once on coming back', async () => {
+      const { unmount } = renderCard();
+      await minutes(2);
+      expect(syncApi.getSyncStatus).toHaveBeenCalledTimes(3);
+      await turn(true);
+      await minutes(30);
+      expect(syncApi.getSyncStatus).toHaveBeenCalledTimes(3);
+      await turn(false);
+      expect(syncApi.getSyncStatus).toHaveBeenCalledTimes(4);
+      unmount();
+      await turn(false);
+      expect(syncApi.getSyncStatus).toHaveBeenCalledTimes(4);
+    });
   });
 
   test('before any Connector has reported', async () => {

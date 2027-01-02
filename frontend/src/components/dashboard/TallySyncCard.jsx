@@ -10,7 +10,8 @@ import TableScroll from '../ui/TableScroll';
 
 // The Dashboard's "Tally sync" card: is the Connector online, does Tally
 // answer, and where each company with sync on stands. Refreshes every minute,
-// as often as the Connector reports. (The full Sync Health screen is M7.)
+// as often as the Connector reports, but not while the tab is hidden: it
+// catches up once it is shown again. (The full Sync Health screen is M7.)
 const REFRESH_MS = 60000;
 
 const latest = (...times) => times.filter(Boolean).sort().pop() || null;
@@ -79,8 +80,14 @@ export default function TallySyncCard({ isAdmin = false }) {
       .then((data) => { if (!cancelled) setResult({ data, error: null, loaded: true }); })
       .catch(() => { if (!cancelled) setResult((r) => ({ ...r, error: 'Could not load the sync status', loaded: true })); });
     load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(timer); };
+    const loadIfShown = () => { if (!document.hidden) load(); };
+    const timer = setInterval(loadIfShown, REFRESH_MS);
+    document.addEventListener('visibilitychange', loadIfShown);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', loadIfShown);
+    };
   }, []);
 
   const { data, error, loaded } = result;
