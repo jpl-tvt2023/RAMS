@@ -4,11 +4,12 @@ import { formatRupees } from '../../utils/formatters';
 import { TABLE_BOX, STICKY_HEAD, HEAD_CELL } from '../ui/tableBox';
 
 // A PO beside the Tally invoices that billed it, line by line, in the client's
-// own layout (2026-12-26): what the PO says, then what Tally says -- only values
-// ROMS and Tally hold, none worked out per item (2027-01-02). There is no flag
-// column: a cell that differs is light red, and the legend under the table says
-// why. It shows; it decides nothing (utils/lineCompare.js).
-const PO_COLUMNS = ['Qty', 'Rate', 'GST %'];
+// own layout (2026-12-26): what the PO says, then what Tally says. The PO's GST
+// Amount, Amount and totals are worked out; Tally's figures are its own
+// (2027-01-02). There is no flag column: a cell that differs is light red, and
+// the legend under the table says why. It shows; it decides nothing
+// (utils/lineCompare.js).
+const PO_COLUMNS = ['Qty', 'Rate', 'GST Amount', 'Amount'];
 const TALLY_COLUMNS = ['Qty', 'Rate', 'Per', 'Amount'];
 const PO_SPAN = PO_COLUMNS.length + 1; // with the PO line itself
 const TALLY_SPAN = TALLY_COLUMNS.length + 1; // with the description
@@ -38,11 +39,12 @@ function comparedWith({ invoices, how }, canTick) {
 }
 
 // One figure. why: the reason it is light red, also read out by screen readers.
-function Figure({ children, why }) {
+function Figure({ children, sub, why }) {
   return (
     <td title={why} className={`${NUM} ${why ? DIFFERS.className : ''}`}>
       {children}
       {why && <span className="sr-only"> ({why})</span>}
+      {sub && <span className="block text-xs text-gray-500">{sub}</span>}
     </td>
   );
 }
@@ -60,7 +62,8 @@ function Row({ row, several, comparing }) {
           </td>
           <Figure why={why('qty')}>{count(po.qty)}</Figure>
           <Figure why={why('rate')}>{list(po.rates, rupees)}</Figure>
-          <Figure>{list(po.gst_pcts, percent)}</Figure>
+          <Figure sub={po.gst_pcts.some((pct) => pct != null) && list(po.gst_pcts, percent)}>{formatRupees(po.gst)}</Figure>
+          <Figure>{formatRupees(po.amount)}</Figure>
         </>
       ) : <td colSpan={PO_SPAN} className={CELL}>Not on the PO</td>}
       {tally ? (
@@ -80,11 +83,12 @@ function Row({ row, several, comparing }) {
 function notesOf({ blanks, hasDozens, otherPrice, hasCharges }, poLines, several) {
   const it = several ? 'These invoices have' : 'This invoice has';
   return [
+    poLines.some((l) => l.rate != null) && 'The PO’s GST Amount, Amount and totals are worked out by RAMS from its Qty, Rate and GST %. Tally’s figures are its own.',
     blanks.includes('no_items') && `${it} no item lines in Tally, so there is nothing to compare.`,
     blanks.includes('po_rate') && (poLines.some((l) => l.rate != null)
-      ? 'ROMS has no rate for some of this PO’s lines, so those stay blank (—).'
-      : 'ROMS has no rate for this PO, so its Rate and GST % stay blank (—): it was imported before ROMS kept rates, or typed in by hand.'),
-    blanks.includes('po_gst') && 'ROMS has no GST rate for some of this PO’s lines, so their GST % stays blank (—).',
+      ? 'ROMS has no rate for some of this PO’s lines, so those and the PO’s totals stay blank (—).'
+      : 'ROMS has no rate for this PO, so its Rate, GST Amount, Amount and totals stay blank (—): it was imported before ROMS kept rates, or typed in by hand.'),
+    blanks.includes('po_gst') && 'ROMS has no GST rate for some of this PO’s lines, so their GST Amount and the PO’s GST and total stay blank (—).',
     blanks.includes('tally_rate') && 'Tally has no rate on some items, so those stay blank (—).',
     blanks.includes('tally_gst') && 'RAMS can’t tell which of the ledgers in Tally are the GST here, so it stays blank (—).',
     hasDozens && 'An item billed in dozens is compared with the PO as 12 pieces a dozen.',
@@ -129,17 +133,24 @@ export default function LineCompare({
             <tr className="border-t-2 border-gray-300 font-semibold text-gray-900">
               <td className={CELL}>Total</td>
               <Figure>{count(totals.po.qty)}</Figure>
-              <td colSpan={PO_SPAN - 2} />
+              <td />
+              <Figure>{formatRupees(totals.po.gst)}</Figure>
+              <Figure>{formatRupees(totals.po.amount)}</Figure>
               <td className={`${CELL} ${SIDE}`}>Total</td>
               <Figure>{quantities(totals.tally.quantities)}</Figure>
               <td colSpan={2} />
               <Figure>{formatRupees(totals.tally.amount)}</Figure>
             </tr>
-            {chosen.invoices.length > 0 && [['GST', totals.tally.gst], ['total', totals.tally.total]].map(([what, paise]) => (
-              <tr key={what} className="text-gray-900">
-                <td colSpan={PO_SPAN} />
-                <td colSpan={TALLY_SPAN - 1} className={`${CELL} ${SIDE}`}>{several ? 'Invoices’' : 'Invoice'} {what}</td>
-                <Figure>{formatRupees(paise)}</Figure>
+            {[['GST', 'gst'], ['total', 'total']].map(([what, key]) => (
+              <tr key={key} className="text-gray-900">
+                <td colSpan={PO_SPAN - 1} className={CELL}>PO {what}</td>
+                <Figure>{formatRupees(totals.po[key])}</Figure>
+                {chosen.invoices.length > 0 ? (
+                  <>
+                    <td colSpan={TALLY_SPAN - 1} className={`${CELL} ${SIDE}`}>{several ? 'Invoices’' : 'Invoice'} {what}</td>
+                    <Figure>{formatRupees(totals.tally[key])}</Figure>
+                  </>
+                ) : <td colSpan={TALLY_SPAN} className={SIDE} />}
               </tr>
             ))}
           </tfoot>

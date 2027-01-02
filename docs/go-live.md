@@ -147,7 +147,7 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
    - **Only POs imported after the ROMS deploy have rates.** Older ones show "—", with the reason under the table. Importing an old PO's file again fills them, but it also replaces that PO's lines, dates and city.
    - **Check after:**
      - Import a Scootsy PO in ROMS: the import and PO pages look as before, with no rate, tax or amount.
-     - In RAMS, *Match now*, then click that PO: its Qty, Rate and GST % equal the PO file's, and once its invoice is in Tally, each item's Qty, Rate and Amount, and the invoice's GST and total, equal Tally's.
+     - In RAMS, *Match now*, then click that PO: its Qty, Rate and GST % equal the PO file's, its *PO total* equals the file's grand total (RAMS rounds each line to the paisa, so a few paise may differ), and once its invoice is in Tally, each item's Qty, Rate and Amount, and the invoice's GST and total, equal Tally's.
      - **Amazon Now, before relying on it:** compare one linked PO. Its file doesn't say whether *Unit Cost* includes GST; if it does, every Now rate shows light red.
      - An item Tally bills in *Doz*: its Qty is compared as 12 pieces a dozen. If a dozen in Tally is one pack on the PO, its Qty shows light red.
 

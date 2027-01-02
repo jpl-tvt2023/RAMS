@@ -3,12 +3,13 @@
 // gives and says what to show, what differs and why. Nothing here decides a
 // match -- the checks do that (backend matching/engine.js).
 //
-// It shows what ROMS and Tally hold, and works nothing out per item (the user,
-// 2027-01-02): no tax or total of an item, and Tally's rate as typed there. The
-// one sum is adding up: both sides are per SKU, so a PO's lines of one SKU are
-// added together, and so are several invoices'. Rates and amounts are before
-// tax. Money is in paise; a value the source doesn't have is null, which never
-// counts as different.
+// The Tally side is what Tally holds, with nothing worked out per item: no tax
+// or total of an item, and the rate as typed there. The PO side's amount and GST
+// are worked out from its qty, rate and GST %, which is all ROMS has (the user,
+// 2027-01-02). Both sides are per SKU: a PO's lines of one SKU are added
+// together, and so are several invoices'. Rates and amounts are before tax.
+// Money is in paise; a value nobody knows is null, which never counts as
+// different.
 const PER_DOZEN = 12;
 const isDozen = (unit) => /^(doz|dz)/i.test(unit || '');
 const piecesIn = (unit) => (isDozen(unit) ? PER_DOZEN : 1);
@@ -41,16 +42,32 @@ function quantitiesOf(lines) {
   return [...units.values()].map(({ unit, qtys }) => ({ unit, qty: sum(qtys) }));
 }
 
+// What a PO line comes to before tax, and the GST on it: each in whole paise, so
+// that the sums are of the figures shown.
+function poCost(l) {
+  const base = l.rate == null ? null : Number(l.qty || 0) * Number(l.rate) * 100;
+  return {
+    amount: base == null ? null : Math.round(base),
+    gst: base == null || l.gst_pct == null ? null : Math.round((base * Number(l.gst_pct)) / 100),
+  };
+}
+const poSums = (lines) => {
+  const costs = lines.map(poCost);
+  return { qty: sum(lines.map((l) => Number(l.qty || 0))), amount: sum(costs.map((c) => c.amount)), gst: sum(costs.map((c) => c.gst)) };
+};
+
 // `price` on both sides is what a piece costs, for comparing only: it is never
 // shown. Null when a part of it isn't known.
 function poSide(lines) {
-  const qty = sum(lines.map((l) => Number(l.qty || 0)));
+  const { qty, amount, gst } = poSums(lines);
   const cost = sum(lines.map((l) => (l.rate == null ? null : Number(l.qty || 0) * Number(l.rate) * 100)));
   return {
     sku: lines[0].sku_code || null,
     codes: unique(lines.map((l) => l.item_code)),
     qty,
     rates: ratesOf(lines),
+    amount,
+    gst,
     gst_pcts: distinct(lines.map((l) => (l.gst_pct == null ? null : Number(l.gst_pct)))),
     price: cost != null && qty ? cost / qty : null,
   };
@@ -111,8 +128,8 @@ export const DIFFERENCES = {
  * => { rows, totals, reasons, blanks, hasDozens, otherPrice, hasCharges }
  *   rows     [{ key, po, tally, only, diff }] -- po or tally null when the item
  *            is on one side; diff { qty, rate } holds the codes
- *   totals   { po: { qty }, tally: { quantities, amount, gst, total } } -- gst
- *            and total are the vouchers' own
+ *   totals   { po: { qty, amount, gst, total }, tally: { quantities, amount,
+ *            gst, total } } -- Tally's gst and total are the vouchers' own
  *   reasons  [{ code, count }] in DIFFERENCES' order
  *   blanks   what "—" stands for: 'po_rate', 'po_gst', 'tally_rate',
  *            'tally_gst', and 'no_items' when the invoices have no item lines
@@ -164,6 +181,7 @@ export function compareLines(poLines = [], invoices = []) {
     .map((code) => ({ code, count: out.filter((r) => codesOf(r).includes(code)).length }))
     .filter((r) => r.count > 0);
 
+  const ordered = poSums(poLines);
   const tallies = out.map((r) => r.tally).filter(Boolean);
   const amount = sum(billed.map((l) => l.amount_paise));
   const gst = sum(invoices.map((v) => v.gst_paise ?? null));
@@ -183,7 +201,7 @@ export function compareLines(poLines = [], invoices = []) {
     otherPrice: tallies.some((t) => t.otherPrice),
     hasCharges: [amount, gst, total].every((v) => v != null) && Math.abs(total - amount - gst) > MONEY_PAISE + EPS,
     totals: {
-      po: { qty: sum(poLines.map((l) => Number(l.qty || 0))) },
+      po: { ...ordered, total: sum([ordered.amount, ordered.gst]) },
       tally: { quantities: quantitiesOf(billed), amount, gst, total },
     },
   };

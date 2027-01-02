@@ -17,16 +17,28 @@ describe('a PO beside its invoice', () => {
   test('the same on both sides: nothing differs', () => {
     const out = compareLines([po('A', 210, 73.5), po('B', 20, 100, 18)], [invoice([billed('B', 20, 100), billed('a', 210, 73.5)], { gst_paise: 113175, total_paise: -1856675 })]);
     expect(out.rows.map((r) => [r.po.sku, r.only, r.diff])).toEqual([['A', null, {}], ['B', null, {}]]);
-    expect(out.rows[0].po).toMatchObject({ qty: 210, rates: [7350], gst_pcts: [5] });
+    expect(out.rows[0].po).toMatchObject({ qty: 210, rates: [7350], gst_pcts: [5], amount: 1543500, gst: 77175 });
     expect(out.rows[0].tally).toMatchObject({ quantities: [{ unit: 'Pcs', qty: 210 }], rates: [7350], amount: 1543500, per: 'Pcs' });
     expect(out).toMatchObject({ reasons: [], blanks: [], hasCharges: false, otherPrice: false });
     // The invoice's own GST and total.
-    expect(out.totals).toEqual({ po: { qty: 230 }, tally: { quantities: [{ unit: 'Pcs', qty: 230 }], amount: 1743500, gst: 113175, total: 1856675 } });
+    expect(out.totals).toEqual({ po: { qty: 230, amount: 1743500, gst: 113175, total: 1856675 }, tally: { quantities: [{ unit: 'Pcs', qty: 230 }], amount: 1743500, gst: 113175, total: 1856675 } });
   });
 
-  test('nothing is worked out per item: no tax and no total', () => {
-    const { po: left, tally } = only([po('A', 10, 100)], invoice([billed('A', 10, 100)]));
-    for (const side of [left, tally]) for (const k of ['tax', 'total', 'gst_pct']) expect(side).not.toHaveProperty(k);
+  test('nothing is worked out per item on the Tally side: no GST and no total', () => {
+    const { tally } = only([po('A', 10, 100)], invoice([billed('A', 10, 100)]));
+    for (const k of ['tax', 'gst', 'total', 'gst_pct']) expect(tally).not.toHaveProperty(k);
+  });
+
+  test('the PO’s amount and GST are worked out, and its totals add up the figures shown', () => {
+    // GST of 33.714 and 11.619: 33.71 and 11.62 on screen, 45.33 together.
+    const lines = [po('A', 6, 112.38), po('B', 2, 116.19)];
+    const out = compareLines(lines, []);
+    expect(out.rows.map((r) => [r.po.amount, r.po.gst])).toEqual([[67428, 3371], [23238, 1162]]);
+    expect(out.totals.po).toEqual({ qty: 8, amount: 90666, gst: 4533, total: 95199 });
+    // One line without a rate: no sum is a partial one.
+    const partly = compareLines([...lines, po('C', 1, null, null)], []);
+    expect(partly.rows[0].po).toMatchObject({ amount: 67428, gst: 3371 });
+    expect(partly.totals.po).toEqual({ qty: 9, amount: null, gst: null, total: null });
   });
 
   test('qty: any difference, short or over', () => {
@@ -48,7 +60,7 @@ describe('a PO beside its invoice', () => {
 
   test('two rates on one SKU are both listed', () => {
     const out = only([po('A', 10, 100), po('A', 10, 95, 18)], invoice([billed('A', 10, 100), billed('A', 10, 95)]));
-    expect(out).toMatchObject({ po: { qty: 20, rates: [10000, 9500], gst_pcts: [5, 18] }, tally: { rates: [10000, 9500], amount: 195000 }, diff: {} });
+    expect(out).toMatchObject({ po: { qty: 20, rates: [10000, 9500], gst_pcts: [5, 18], amount: 195000, gst: 5000 + 17100 }, tally: { rates: [10000, 9500], amount: 195000 }, diff: {} });
   });
 
   test('an item on one side only has a row of its own', () => {
@@ -74,12 +86,14 @@ describe('a PO beside its invoice', () => {
 
   test('what isn’t known is blank, never different', () => {
     const old = compareLines([po('A', 10, null, null)], [invoice([billed('A', 10, 100)])]);
-    expect(old.rows[0].po).toMatchObject({ rates: [null], gst_pcts: [null] });
+    expect(old.rows[0].po).toMatchObject({ rates: [null], gst_pcts: [null], amount: null, gst: null });
+    expect(old.totals.po).toEqual({ qty: 10, amount: null, gst: null, total: null });
     expect(old).toMatchObject({ reasons: [], blanks: ['po_rate'] });
     // Amazon Now prints no GST rate: the rate is still compared.
     const now = compareLines([po('A', 10, 90, null)], [invoice([billed('A', 10, 100)])]);
     expect(now.rows[0].diff).toEqual({ rate: 'rate_high' });
     expect(now.blanks).toEqual(['po_gst']);
+    expect(now.totals.po).toEqual({ qty: 10, amount: 90000, gst: null, total: null });
     // No rate in Tally: blank, not the amount over the quantity.
     const noRate = compareLines([po('A', 10, 100)], [invoice([billed('A', 10, 100, { rate: null })])]);
     expect(noRate).toMatchObject({ rows: [{ tally: { rates: [null], amount: 100000 }, diff: {} }], blanks: ['tally_rate'] });
