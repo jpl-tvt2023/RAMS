@@ -3,41 +3,10 @@ const { signIn } = require('./helpers/auth');
 const {
   newAgent, agentPost, tallyCompany, voucher, enabledCompanies, startRun,
 } = require('./helpers/agent');
-const { itemLines, gstRates } = require('../src/matching/itemLines');
+const { itemLines } = require('../src/matching/itemLines');
 
-// The item lines Match review sets beside a PO. Tally's copy has GST for the
-// whole voucher only, so each line's GST is worked out from it -- or left
-// unknown, never guessed.
-const HANKY = '62132000'; // 5%
-const CAP = '65050090'; // 18%
-const l = (amount_paise, hsn, item = `Item ${hsn}`) => ({ amount_paise, hsn, item });
-
-describe('the GST rate of each line', () => {
-  test('one rate explains the whole invoice, whatever the HSN codes', () => {
-    expect(gstRates([l(1543500, HANKY), l(100000, '61159500')], { gst_paise: 82175, total_paise: -1725675 })).toEqual([5, 5]);
-    expect(gstRates([l(100000, null)], { gst_paise: 18000, total_paise: -118000 })).toEqual([18]);
-  });
-  test('Tally rounding, and freight taxed with the goods, still give the rate', () => {
-    expect(gstRates([l(100043, CAP)], { gst_paise: 18007, total_paise: -118100 })).toEqual([18]);
-    expect(gstRates([l(1000000, HANKY)], { gst_paise: 52500, total_paise: -1102500 })).toEqual([5]); // 500 freight
-  });
-  test('two rates: one per HSN code, when only one way adds up to Tally’s GST', () => {
-    const lines = [l(300000, HANKY, 'A'), l(200000, CAP, 'B'), l(100000, HANKY, 'C')];
-    expect(gstRates(lines, { gst_paise: 20000 + 36000, total_paise: -656000 })).toEqual([5, 18, 5]);
-  });
-  test('without HSN codes the items themselves are told apart', () => {
-    expect(gstRates([l(300000, null, 'A'), l(200000, null, 'B')], { gst_paise: 15000 + 36000, total_paise: -551000 })).toEqual([5, 18]);
-  });
-  test('no clear answer is unknown, not a guess', () => {
-    // Either of two equal amounts could be the 18% one.
-    expect(gstRates([l(100000, HANKY), l(100000, CAP)], { gst_paise: 23000, total_paise: -223000 })).toEqual([null, null]);
-    // Nothing adds up to it.
-    expect(gstRates([l(300000, HANKY), l(200000, CAP)], { gst_paise: 40000, total_paise: -540000 })).toEqual([null, null]);
-    expect(gstRates([l(100000, HANKY)], { gst_paise: null, total_paise: -105000 })).toEqual([null]);
-    expect(gstRates([], { gst_paise: 0, total_paise: 0 })).toEqual([]);
-  });
-});
-
+// The item lines Match review sets beside a PO: what Tally's copy has, and
+// nothing worked out per item. GST is the whole voucher's.
 describe('read from Tally’s copy', () => {
   let company;
   const sale = (guid, inventoryLines, taxes, total) => voucher(guid, 10, {
@@ -68,8 +37,8 @@ describe('read from Tally’s copy', () => {
         { guid: 'ILL3', name: 'IL SALES', parent: 'Sales Accounts', gstins: [], alterId: 1 },
       ],
       stockItems: [
-        { guid: 'ILS1', name: 'IL Hanky ITEM CODE-99054336', baseUnits: 'Pcs', hsn: HANKY, alterId: 1 },
-        { guid: 'ILS2', name: 'ILCAP001', baseUnits: 'Pcs', hsn: CAP, alterId: 1 },
+        { guid: 'ILS1', name: 'IL Hanky ITEM CODE-99054336', baseUnits: 'Pcs', hsn: '62132000', alterId: 1 },
+        { guid: 'ILS2', name: 'ILCAP001', baseUnits: 'Pcs', hsn: '65050090', alterId: 1 },
       ],
       voucherTypes: [],
     });
@@ -86,17 +55,17 @@ describe('read from Tally’s copy', () => {
     await db.execute('DELETE FROM roms_vendor_codes WHERE id = 990001');
   });
 
-  test('each line has its SKU, unit, amount and GST; the tax ledger is found by its Tally group', async () => {
+  test('each line is as Tally has it, with its SKU; GST is the voucher’s, and its tax ledger is found by its Tally group', async () => {
     const linesOf = await itemLines(db, [{ guid: 'IL1' }, { guid: 'IL2' }]);
     expect(linesOf(company.id, 'IL1')).toEqual({
       gst_paise: 289500,
       lines: [
-        { item: 'IL Hanky ITEM CODE-99054336', sku_code: 'ILHANKY001', qty: 200, unit: 'Pcs', rate: 73.5, amount_paise: 1470000, gst_pct: 5, tax_paise: 73500 },
-        { item: 'ILCAP001', sku_code: 'ILCAP001', qty: 10, unit: 'Doz', rate: 1200, amount_paise: 1200000, gst_pct: 18, tax_paise: 216000 },
+        { item: 'IL Hanky ITEM CODE-99054336', sku_code: 'ILHANKY001', qty: 200, unit: 'Pcs', rate: 73.5, amount_paise: 1470000 },
+        { item: 'ILCAP001', sku_code: 'ILCAP001', qty: 10, unit: 'Doz', rate: 1200, amount_paise: 1200000 },
       ],
     });
     // A tax ledger RAMS doesn't know: the GST is unknown, not zero.
-    expect(linesOf(company.id, 'IL2')).toMatchObject({ gst_paise: null, lines: [{ amount_paise: 100000, gst_pct: null, tax_paise: null }] });
+    expect(linesOf(company.id, 'IL2')).toMatchObject({ gst_paise: null, lines: [{ amount_paise: 100000 }] });
   });
 
   test('a voucher that isn’t in the copy has no lines', async () => {

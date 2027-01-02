@@ -30,10 +30,11 @@ export const matchReview = {
     {
       title: 'Compare a PO with its invoice, line by line',
       steps: [
-        'Click the PO. The table shows each item twice: As per PO on the left, As per Tally on the right. Rate is before tax; Total includes it.',
+        'Click the PO. The table shows each item twice: As per PO on the left, As per Tally on the right, with the figures ROMS and Tally hold. Rate and Amount are before tax.',
         'Light red marks what differs, on both sides. The lines under the table say why, and how many items. Point at a red figure to see its own reason.',
         'An item on only one side has the whole row in light red: “Not on the invoice” or “Not on the PO”.',
         'If RAMS found several invoices, tick one to compare it. Tick more than one and they are added together.',
+        'The last rows are the invoice’s own GST and total in Tally.',
         'The table only shows. What is Linked or Needs review still comes from the checks.',
       ],
     },
@@ -66,9 +67,9 @@ export const matchReview = {
   faq: [
     { q: 'What does Last updated by show here?', a: 'The last thing a person did to that PO or RTV row in RAMS: used an invoice, confirmed, rejected or undid a link, or approved, retried or overwrote its auto-fill. Links RAMS made by itself don’t count. Click it to see every change.' },
     { q: 'What do the colours mean?', a: 'Green: Linked. Amber: Needs review. Grey: Waiting for Tally. Blue: Not matched, on purpose. The legend under the table says the same, and a yellow highlight is a Tally invoice with no narration. Inside a PO, light red marks a figure that differs between the PO and Tally.' },
-    { q: 'Why are a PO’s Rate, Tax Amount and Total blank (—)?', a: 'ROMS keeps what a PO line costs only for POs imported since that was added. An older PO, or one typed in by hand, has none, and the line under the table says so. An Amazon Now PO shows its Rate only, because it prints no GST rate.' },
-    { q: 'Why is Tally’s Tax Amount blank (—) on an item?', a: 'RAMS reads the GST of a whole invoice from Tally, and works out each item’s from it. When an invoice mixes GST rates in a way that can’t be told apart for certain, RAMS leaves the items blank rather than guess. The last row still shows the invoice’s own GST and total.' },
-    { q: 'How close is “the same” in the line-by-line table?', a: 'A quantity must be equal. A rate may differ by up to 5 paise a piece, and a tax or total by ₹1 plus what that rate difference adds up to: marketplaces and Tally round at different places. An item billed in dozens is compared as 12 pieces a dozen.' },
+    { q: 'Why are a PO’s Rate and GST % blank (—)?', a: 'ROMS keeps what a PO line costs only for POs imported since that was added. An older PO, or one typed in by hand, has none, and the line under the table says so. An Amazon Now PO shows its Rate only, because it prints no GST rate.' },
+    { q: 'Why is there no tax or total for each item?', a: 'The table shows only what ROMS and Tally give RAMS. RAMS reads the GST of a whole invoice from Tally, not of each item, so it shows each item’s Amount before tax, and the invoice’s own GST and total in the last rows. Items of one SKU are added together; nothing else is worked out.' },
+    { q: 'How close is “the same” in the line-by-line table?', a: 'A quantity must be equal. A rate may differ by up to 5 paise a piece, because marketplaces and Tally round at different places. An item billed in dozens is compared as 12 pieces a dozen. If Tally’s Amount isn’t its Qty × Rate (a discount, say), the PO’s rate is compared with what the Amount comes to, and a line under the table says so.' },
     { q: 'Why is a narration highlighted in yellow?', a: 'Tally has no narration on that record, and the narration check (Admin → Tally companies) says it needs one. Ask the accountant to add it in Tally; it shows after the next sync.' },
     { q: 'Will RAMS change anything in ROMS?', a: 'Only through auto-fill, and only the Bill No + Bill Date of a linked PO and the CN No + CN Date of a linked RTV row. Each field is Off until an Admin switches it on, on Matching → Auto-fill.' },
     { q: 'Why is a PO "Waiting for Tally" when it was dispatched?', a: 'The accountant hasn’t entered its invoice in Tally yet, or the invoice’s Buyer’s Order No is missing or different. Once the invoice is in Tally, the next match links it.' },

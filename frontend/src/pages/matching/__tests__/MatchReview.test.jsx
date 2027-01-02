@@ -103,8 +103,8 @@ describe('Match review', () => {
   });
 
   describe('a PO beside its Tally invoice, line by line', () => {
-    const tallyLine = (item, sku_code, qty, rupees, gst_pct, unit = 'Pcs') => ({
-      item, sku_code, qty, unit, rate: rupees, amount_paise: Math.round(qty * rupees * 100), gst_pct, tax_paise: gst_pct == null ? null : Math.round(qty * rupees * gst_pct),
+    const tallyLine = (item, sku_code, qty, rupees, unit = 'Pcs') => ({
+      item, sku_code, qty, unit, rate: rupees, amount_paise: Math.round(qty * rupees * 100),
     });
     const LINES = [
       { line_no: 1, item_code: '54336', sku_code: 'FBLSK001', qty: 210, rate: 73.5, gst_pct: 5 },
@@ -114,7 +114,7 @@ describe('Match review', () => {
     const INVOICE = {
       company_id: 1, company: 'MH', guid: 'g-1497', number: '1497/RM/26-27', date: '2026-12-20', party: 'SCOOTSY', via: ['order_no'],
       gst_paise: 109500, total_paise: 1889500,
-      lines: [tallyLine('FBLSK SOCKS ITEM CODE-54336', 'FBLSK001', 200, 73.5, 5), tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 100, 18), tallyLine('EXTRA ITEM', null, 10, 14, 0)],
+      lines: [tallyLine('FBLSK SOCKS ITEM CODE-54336', 'FBLSK001', 200, 73.5), tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 100), tallyLine('EXTRA ITEM', null, 10, 14)],
     };
     const LINKED = {
       ...DETAIL, id: 'S800', po_id: 'S800', outcome: 'linked', reason: null, params: {}, company_id: 1, company: 'MH',
@@ -135,13 +135,15 @@ describe('Match review', () => {
     test('the two sides under their own headings, with what differs in light red and a legend that says why', async () => {
       const { table } = await open(LINKED);
       expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-        'As per PO', 'As per Tally', 'PO lines (3)', 'Qty', 'Rate', 'Tax Amount', 'Total', 'Description of goods', 'Qty', 'Rate', 'Tax Amount', 'Per', 'Total',
+        'As per PO', 'As per Tally', 'PO lines (3)', 'Qty', 'Rate', 'GST %', 'Description of goods', 'Qty', 'Rate', 'Per', 'Amount',
       ]);
       expect(within(table).getByText('Compared with 1497/RM/26-27.')).toBeInTheDocument();
-      // 10 pieces short: both sides' qty, tax and total are red, the equal rates are not.
+      // 10 pieces short: both sides' qty is red, the equal rates are not.
       const short = rowOf(table, 'FBLSK001');
-      expect(red(short)).toEqual(['210', '₹771.75', '₹16,206.75', '200', '₹735.00', '₹15,435.00']);
+      expect(red(short)).toEqual(['210', '200']);
       expect(within(short).getAllByTitle('The invoice bills less than the PO')).toHaveLength(2);
+      expect(short).toHaveTextContent('₹73.505%FBLSK SOCKS ITEM CODE-54336');
+      expect(short).toHaveTextContent('₹73.50Pcs₹14,700.00');
       expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual([]);
       // On one side only: the whole row.
       expect(rowOf(table, 'HNKWHT001')).toHaveClass('bg-red-100');
@@ -149,31 +151,35 @@ describe('Match review', () => {
       expect(rowOf(table, 'EXTRA ITEM')).toHaveTextContent('Not on the PO');
       expect([...legend(table).querySelectorAll('li')].map((li) => li.textContent)).toEqual([
         'On the PO, not on the invoice (1 line)', 'On the invoice, not on the PO (1 line)', 'Qty: the invoice bills less than the PO (1 line)',
-        'Tax Amount or Total: differs because the qty, rate or GST does (1 line)',
       ]);
-      expect(within(table).getAllByText('Total').at(-1).closest('tr')).toHaveTextContent('Total235₹1,134.25₹18,619.25Total230₹1,095.00₹18,895.00');
+      expect(within(table).getAllByText('Total').at(-1).closest('tr')).toHaveTextContent('Total235Total230₹16,840.00');
+      // The invoice's own GST and total, with what else is in the total said.
+      expect(rowOf(table, 'Invoice GST')).toHaveTextContent('Invoice GST₹1,095.00');
+      expect(rowOf(table, 'Invoice total')).toHaveTextContent('Invoice total₹18,895.00');
+      expect(legend(table)).toHaveTextContent('it also has freight, a discount, other charges or round-off in it');
     });
 
     test('a PO without rates shows them blank, never red, and says why', async () => {
       const { table } = await open({ ...LINKED, lines: LINES.slice(1, 2).map((l) => ({ ...l, rate: null, gst_pct: null })), invoices: [{ ...INVOICE, lines: INVOICE.lines.slice(1, 2), gst_paise: 36000, total_paise: 236000 }] });
       const row = rowOf(table, 'FLGBLUBLSK003');
-      expect(within(row).getAllByText('—')).toHaveLength(3);
+      expect(within(row).getAllByText('—')).toHaveLength(2);
       expect(red(row)).toEqual([]);
       expect(legend(table)).toHaveTextContent('Nothing is light red: whatever can be compared is the same on both sides.');
       expect(legend(table)).toHaveTextContent('it was imported before ROMS kept rates, or typed in by hand');
     });
 
     test('with several invoices found, the Tally side waits for a tick, then follows it', async () => {
-      const other = { ...INVOICE, guid: 'g-1500', number: '1500/RM/26-27', lines: [tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 101, 18)], gst_paise: 36360, total_paise: 238360 };
+      const other = { ...INVOICE, guid: 'g-1500', number: '1500/RM/26-27', lines: [tallyLine('BANDANA ITEM CODE-48090', 'FLGBLUBLSK003', 20, 101)], gst_paise: 36360, total_paise: 238360 };
       const { user, table } = await open({ ...LINKED, outcome: 'review', reason: 'several_invoices', params: { count: 2 }, voucher_guid: null, voucher_number: null, invoices: [], candidates: [INVOICE, other] });
       expect(within(table).getByText('RAMS found more than one invoice. Tick one below to compare it with the PO.')).toBeInTheDocument();
       expect(table.querySelectorAll('.bg-red-100')).toHaveLength(0);
       await user.click(screen.getByRole('checkbox', { name: 'Tick 1500/RM/26-27' }));
       expect(within(table).getByText('Compared with the ticked invoice, 1500/RM/26-27.')).toBeInTheDocument();
-      expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual(['₹100.00', '₹360.00', '₹2,360.00', '₹101.00', '₹363.60', '₹2,383.60']);
+      expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual(['₹100.00', '₹101.00']);
       await user.click(screen.getByRole('checkbox', { name: 'Tick 1497/RM/26-27' }));
       expect(within(table).getByText('Compared with the ticked invoices, added together: 1497/RM/26-27 and 1500/RM/26-27.')).toBeInTheDocument();
       expect(legend(table)).toHaveTextContent('Qty: the invoices together bill more than the PO (1 line)');
+      expect(rowOf(table, 'Invoices’ total')).toHaveTextContent('₹21,278.60');
     });
 
     test('an RTV row has no such table', async () => {

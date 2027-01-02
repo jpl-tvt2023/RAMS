@@ -1,22 +1,12 @@
 // The item lines of Tally vouchers as Match review shows them beside the PO:
-// each with its SKU, quantity, unit, rate, amount before tax and GST.
-//
-// Tally's copy in RAMS has GST per voucher (its ledger lines under Duties &
-// Taxes), not per item, so each line's rate is worked out from what the voucher
-// adds up to: one GST rate for all of it, else one per HSN code. A rate is used
-// only when it is the single answer that comes to Tally's own GST; otherwise
-// the lines' GST is null, never a guess. Read at request time, nothing stored.
-const { exactKey } = require('./docno');
+// each with its SKU, and its quantity, unit, rate and amount before tax as Tally
+// has them. Nothing is worked out per item (the user, 2027-01-02: source values
+// only). Tally's copy in RAMS has GST per voucher (its ledger lines under Duties
+// & Taxes), not per item, so GST is given for the voucher. Read at request time,
+// nothing stored.
 const { skuResolver } = require('./skus');
 const { groupChains } = require('../books/book');
 
-// The GST rates in force (since 22 September 2025, before RAMS's first voucher).
-const GST_RATES = [0, 5, 18, 40];
-// What an invoice of several rates mixes: Royal Mart's goods are 5%
-// (handkerchiefs, socks, bandanas) and 18% (headwear). More rates would let
-// unrelated amounts add up by chance.
-const MIXED_RATES = [5, 18];
-const MAX_GROUPS = 8;
 // Tally rounds GST per line or per rate: a rupee over a whole invoice.
 const TOLERANCE_PAISE = 100;
 
@@ -31,51 +21,17 @@ const list = (v) => {
   } catch { return []; }
 };
 
-const goodsOf = (lines) => lines.reduce((sum, l) => sum + n(l.amount_paise), 0);
-const chargesOf = (lines, { gst_paise: gst, total_paise: total }) => (total == null ? 0 : Math.max(0, Math.abs(total) - gst - goodsOf(lines)));
-
 // The voucher's GST, or null when its ledgers show none although the total is
 // above the goods: a tax ledger RAMS can't place, not an untaxed invoice.
-const gstKnown = (lines, { gst_paise: gst, total_paise: total }) => (
-  gst === 0 && chargesOf(lines, { gst_paise: gst, total_paise: total }) > TOLERANCE_PAISE ? null : gst);
-
-/**
- * Each line's GST rate, in the order given, or all null when Tally's figures
- * don't settle it. lines: [{ amount_paise, hsn, item }].
- */
-function gstRates(lines, { gst_paise: gst, total_paise: total }) {
-  const unknown = lines.map(() => null);
-  const goods = goodsOf(lines);
-  if (!goods || gst == null) return unknown;
-  // Freight or another charge on the voucher, taxed along with the goods.
-  const charges = chargesOf(lines, { gst_paise: gst, total_paise: total });
-
-  const near = (paise) => Math.abs(paise - gst) <= TOLERANCE_PAISE;
-  const single = GST_RATES.filter((r) => near((goods * r) / 100) || near(((goods + charges) * r) / 100));
-  if (single.length) return single.length === 1 ? lines.map(() => single[0]) : unknown;
-
-  const keyOf = (l) => l.hsn || `item:${exactKey(l.item)}`;
-  const amounts = new Map();
-  for (const l of lines) amounts.set(keyOf(l), n(amounts.get(keyOf(l))) + n(l.amount_paise));
-  const groups = [...amounts.entries()];
-  if (groups.length < 2 || groups.length > MAX_GROUPS) return unknown;
-  const answers = [];
-  const pick = (i, sum, rates) => {
-    if (i === groups.length) {
-      if (near(sum)) answers.push(rates);
-      return;
-    }
-    for (const r of MIXED_RATES) pick(i + 1, sum + (groups[i][1] * r) / 100, [...rates, r]);
-  };
-  pick(0, 0, []);
-  if (answers.length !== 1) return unknown;
-  const rateOf = new Map(groups.map(([k], i) => [k, answers[0][i]]));
-  return lines.map((l) => rateOf.get(keyOf(l)));
+function gstKnown(lines, { gst_paise: gst, total_paise: total }) {
+  if (gst !== 0 || total == null) return gst;
+  const goods = lines.reduce((sum, l) => sum + n(l.amount_paise), 0);
+  return Math.abs(total) - goods > TOLERANCE_PAISE ? null : gst;
 }
 
 /**
  * (companyId, guid) => { lines, gst_paise } for the vouchers given. Each line:
- * { item, sku_code, qty, unit, rate, amount_paise, gst_pct, tax_paise }.
+ * { item, sku_code, qty, unit, rate, amount_paise }.
  */
 async function itemLines(client, vouchers) {
   const none = { lines: [], gst_paise: null };
@@ -101,7 +57,7 @@ async function itemLines(client, vouchers) {
   const [groups, ledgers, stockItems] = await Promise.all([
     companies.length ? rowsOf(`SELECT company_id, name, parent, reserved_name FROM tally_groups WHERE deleted_at IS NULL AND company_id IN (${marks(companies)})`, companies) : [],
     masters('company_id, name, parent', 'tally_ledgers', [...new Set(taxLines.map((l) => l.ledger).filter(Boolean))]),
-    masters('company_id, name, aliases, hsn', 'tally_stock_items', [...new Set(inventory.map((i) => i.item).filter(Boolean))]),
+    masters('company_id, name, aliases', 'tally_stock_items', [...new Set(inventory.map((i) => i.item).filter(Boolean))]),
   ]);
 
   const chainOf = groupChains(groups);
@@ -113,7 +69,6 @@ async function itemLines(client, vouchers) {
   const skuOf = skuResolver({
     products, vendorCodes, stockItems: stockItems.map((s) => ({ company_id: Number(s.company_id), name: s.name, aliases: list(s.aliases) })),
   });
-  const hsnOf = new Map(stockItems.map((s) => [`${Number(s.company_id)}|${exactKey(s.name)}`, s.hsn || null]));
 
   const found = new Map();
   for (const h of heads) {
@@ -123,7 +78,6 @@ async function itemLines(client, vouchers) {
     const lines = inventory.filter((i) => Number(i.voucher_id) === id).map((i) => ({
       item: i.item,
       sku_code: skuOf(companyId, i.item),
-      hsn: hsnOf.get(`${companyId}|${exactKey(i.item)}`) || null,
       qty: i.qty == null ? null : Math.abs(Number(i.qty)),
       unit: i.unit || null,
       rate: real(i.rate),
@@ -132,18 +86,9 @@ async function itemLines(client, vouchers) {
     const booked = Math.abs(taxLines
       .filter((l) => Number(l.voucher_id) === id && isTax(companyId, l.ledger))
       .reduce((sum, l) => sum + n(l.amount_paise), 0));
-    const gst = gstKnown(lines, { gst_paise: booked, total_paise: total });
-    const rates = gstRates(lines, { gst_paise: gst, total_paise: total });
-    found.set(`${companyId}|${h.guid}`, {
-      gst_paise: gst,
-      lines: lines.map(({ hsn, ...l }, i) => ({
-        ...l,
-        gst_pct: rates[i],
-        tax_paise: rates[i] == null || l.amount_paise == null ? null : Math.round((l.amount_paise * rates[i]) / 100),
-      })),
-    });
+    found.set(`${companyId}|${h.guid}`, { lines, gst_paise: gstKnown(lines, { gst_paise: booked, total_paise: total }) });
   }
   return (companyId, guid) => found.get(`${Number(companyId)}|${guid}`) || none;
 }
 
-module.exports = { itemLines, gstRates };
+module.exports = { itemLines };
