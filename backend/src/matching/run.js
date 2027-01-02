@@ -107,14 +107,15 @@ async function matchDue(client, now = Date.now()) {
   if (!last) return { due: true, why: 'Matching has never run' };
   if (last.status === 'running' && Number(last.minutes) < STALE_MINUTES) return { due: false };
   // Sync runs after the last match's mark (one the Connector ran after it
-  // started); a run from before marks existed is compared by time.
+  // started); a run from before marks existed is compared by time. Asked every
+  // minute, so by mark it reads only the runs after it, not the whole log.
+  const marked = last.sync_mark != null;
   const { rows: [changed] } = await client.execute({
-    sql: `SELECT COUNT(*) AS n FROM tally_sync_runs WHERE status = 'ok'
-            AND (CASE WHEN ? IS NULL THEN finished_at > ? ELSE id > ? END)
-            AND (vouchers_upserted + vouchers_deleted + masters_upserted + masters_deleted) > 0`,
-    args: [last.sync_mark, last.started_at, last.sync_mark],
+    sql: `SELECT 1 FROM tally_sync_runs WHERE status = 'ok' AND ${marked ? 'id > ?' : 'finished_at > ?'}
+            AND (vouchers_upserted + vouchers_deleted + masters_upserted + masters_deleted) > 0 LIMIT 1`,
+    args: [marked ? last.sync_mark : last.started_at],
   });
-  if (Number(changed.n) > 0) return { due: true, why: 'Tally changed since the last match' };
+  if (changed) return { due: true, why: 'Tally changed since the last match' };
   const [settings, sync] = await Promise.all([loadSettings(client), loadSyncSettings(client)]);
   const { day, hhmm } = officeNow(now);
   const days = String(sync.office_days).split(',').map(Number);

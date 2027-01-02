@@ -45,11 +45,15 @@ function narrationOf(rule, v) {
 async function narrationLookup(client, pairs, rule = null) {
   const r = rule || await loadNarrationRule(client);
   const guids = [...new Set(pairs.map(([, g]) => g).filter(Boolean))];
+  // The company is named too: the index starts with it, and a GUID alone would
+  // read every voucher.
+  const companyIds = [...new Set(pairs.filter(([, g]) => g).map(([c]) => Number(c)))];
   const found = new Map();
   for (let i = 0; i < guids.length; i += CHUNK) {
     const part = guids.slice(i, i + CHUNK);
     const rows = await rowsOf(client, `SELECT company_id, guid, narration, base_type, date FROM tally_vouchers
-                                        WHERE guid IN (${part.map(() => '?').join(',')})`, part);
+                                        WHERE company_id IN (${companyIds.map(() => '?').join(',')})
+                                          AND guid IN (${part.map(() => '?').join(',')})`, [...companyIds, ...part]);
     for (const v of rows) found.set(`${Number(v.company_id)}|${v.guid}`, v);
   }
   return (companyId, guid) => {
