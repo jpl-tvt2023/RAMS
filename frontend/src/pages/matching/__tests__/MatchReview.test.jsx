@@ -135,14 +135,14 @@ describe('Match review', () => {
     test('the two sides under their own headings, with what differs in light red and a legend that says why', async () => {
       const { table } = await open(LINKED);
       expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-        'As per PO', 'As per Tally', 'PO lines (3)', 'Qty', 'Rate', 'GST %', 'Description of goods', 'Qty', 'Rate', 'Per', 'Amount',
+        'As per PO', 'As per Tally', 'PO lines (3)', 'Qty', 'Rate', 'GST Amount', 'Amount', 'Description of goods', 'Qty', 'Rate', 'Per', 'Amount',
       ]);
       expect(within(table).getByText('Compared with 1497/RM/26-27.')).toBeInTheDocument();
       // 10 pieces short: both sides' qty is red, the equal rates are not.
       const short = rowOf(table, 'FBLSK001');
       expect(red(short)).toEqual(['210', '200']);
       expect(within(short).getAllByTitle('The invoice bills less than the PO')).toHaveLength(2);
-      expect(short).toHaveTextContent('₹73.505%FBLSK SOCKS ITEM CODE-54336');
+      expect(short).toHaveTextContent('₹73.50₹771.755%₹15,435.00FBLSK SOCKS ITEM CODE-54336');
       expect(short).toHaveTextContent('₹73.50Pcs₹14,700.00');
       expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual([]);
       // On one side only: the whole row.
@@ -152,20 +152,23 @@ describe('Match review', () => {
       expect([...legend(table).querySelectorAll('li')].map((li) => li.textContent)).toEqual([
         'On the PO, not on the invoice (1 line)', 'On the invoice, not on the PO (1 line)', 'Qty: the invoice bills less than the PO (1 line)',
       ]);
-      expect(within(table).getAllByText('Total').at(-1).closest('tr')).toHaveTextContent('Total235Total230₹16,840.00');
+      expect(within(table).getAllByText('Total').at(-1).closest('tr')).toHaveTextContent('Total235₹1,134.25₹17,485.00Total230₹16,840.00');
       // The invoice's own GST and total, with what else is in the total said.
-      expect(rowOf(table, 'Invoice GST')).toHaveTextContent('Invoice GST₹1,095.00');
-      expect(rowOf(table, 'Invoice total')).toHaveTextContent('Invoice total₹18,895.00');
+      expect(rowOf(table, 'Invoice GST')).toHaveTextContent('PO GST₹1,134.25Invoice GST₹1,095.00');
+      expect(rowOf(table, 'Invoice total')).toHaveTextContent('PO total₹18,619.25Invoice total₹18,895.00');
+      expect(legend(table)).toHaveTextContent('The PO’s GST Amount, Amount and totals are worked out by RAMS');
       expect(legend(table)).toHaveTextContent('it also has freight, a discount, other charges or round-off in it');
     });
 
     test('a PO without rates shows them blank, never red, and says why', async () => {
       const { table } = await open({ ...LINKED, lines: LINES.slice(1, 2).map((l) => ({ ...l, rate: null, gst_pct: null })), invoices: [{ ...INVOICE, lines: INVOICE.lines.slice(1, 2), gst_paise: 36000, total_paise: 236000 }] });
       const row = rowOf(table, 'FLGBLUBLSK003');
-      expect(within(row).getAllByText('—')).toHaveLength(2);
+      expect(within(row).getAllByText('—')).toHaveLength(3);
       expect(red(row)).toEqual([]);
       expect(legend(table)).toHaveTextContent('Nothing is light red: whatever can be compared is the same on both sides.');
       expect(legend(table)).toHaveTextContent('it was imported before ROMS kept rates, or typed in by hand');
+      expect(legend(table)).not.toHaveTextContent('worked out by RAMS');
+      expect(rowOf(table, 'PO total')).toHaveTextContent('PO total—Invoice total₹2,360.00');
     });
 
     test('with several invoices found, the Tally side waits for a tick, then follows it', async () => {
@@ -173,6 +176,8 @@ describe('Match review', () => {
       const { user, table } = await open({ ...LINKED, outcome: 'review', reason: 'several_invoices', params: { count: 2 }, voucher_guid: null, voucher_number: null, invoices: [], candidates: [INVOICE, other] });
       expect(within(table).getByText('RAMS found more than one invoice. Tick one below to compare it with the PO.')).toBeInTheDocument();
       expect(table.querySelectorAll('.bg-red-100')).toHaveLength(0);
+      // The PO's own totals don't wait for an invoice.
+      expect(rowOf(table, 'PO total').textContent).toBe('PO total₹18,619.25');
       await user.click(screen.getByRole('checkbox', { name: 'Tick 1500/RM/26-27' }));
       expect(within(table).getByText('Compared with the ticked invoice, 1500/RM/26-27.')).toBeInTheDocument();
       expect(red(rowOf(table, 'FLGBLUBLSK003'))).toEqual(['₹100.00', '₹101.00']);
