@@ -4,6 +4,24 @@ const { syncShape } = require('../services/tallyCompany');
 const { latestConnector } = require('../services/connectorStatus');
 const { logAction } = require('../services/auditLog.service');
 
+// Vouchers held per company, kept in memory between requests: every open
+// Dashboard asks each minute, and counting reads every voucher (Turso bills
+// each row read). Vouchers change only inside a sync run, in the same batch as
+// the run's own counters, so a count holds until the company's latest run
+// moves. A company with no run yet is always counted.
+const counted = new Map(); // company id -> { key, n }
+async function vouchersHeld(companyId, run) {
+  const key = run ? [run.id, run.status, run.vouchers_upserted, run.vouchers_deleted].join('|') : null;
+  const kept = counted.get(companyId);
+  if (key && kept && kept.key === key) return kept.n;
+  const { rows: [r] } = await db.execute({
+    sql: 'SELECT COUNT(*) AS n FROM tally_vouchers WHERE company_id = ? AND deleted_at IS NULL', args: [companyId],
+  });
+  const n = Number(r.n);
+  if (key) counted.set(companyId, { key, n });
+  return n;
+}
+
 // GET /api/sync/status -- all roles. The Dashboard's "Tally sync" card: is the
 // Connector online, does Tally answer, and where each company with sync on
 // stands. Sync health shows the same, with the runs below.
@@ -12,18 +30,24 @@ async function status(req, res, next) {
     const [connector, { rows: companies }, { rows: lastRuns }] = await Promise.all([
       latestConnector(),
       db.execute(
-        `SELECT c.id, c.guid, c.name, c.code, c.state_name, c.gstin, s.*,
-                (SELECT COUNT(*) FROM tally_vouchers v WHERE v.company_id = c.id AND v.deleted_at IS NULL) AS vouchers
+        `SELECT c.id, c.guid, c.name, c.code, c.state_name, c.gstin, s.*
            FROM tally_companies c LEFT JOIN tally_sync_state s ON s.company_id = c.id
           WHERE c.sync_enabled = 1
           ORDER BY c.code, c.name`,
       ),
       db.execute(
-        `SELECT * FROM tally_sync_runs
-          WHERE id IN (SELECT MAX(id) FROM tally_sync_runs GROUP BY company_id)`,
+        `SELECT r.* FROM tally_companies c
+           JOIN tally_sync_runs r ON r.id = (SELECT x.id FROM tally_sync_runs x WHERE x.company_id = c.id
+                                              ORDER BY x.started_at DESC, x.id DESC LIMIT 1)
+          WHERE c.sync_enabled = 1`,
       ),
     ]);
     const runOf = new Map(lastRuns.map((r) => [Number(r.company_id), r]));
+    // Counted after the runs were read, so a count is never older than its key.
+    const held = new Map(await Promise.all(companies.map(async (c) => {
+      const id = Number(c.id);
+      return [id, await vouchersHeld(id, runOf.get(id))];
+    })));
 
     res.json({
       sync_from: SYNC_FROM,
@@ -47,7 +71,7 @@ async function status(req, res, next) {
           code: c.code ?? null,
           state_name: c.state_name ?? null,
           gstin: c.gstin ?? null,
-          vouchers: Number(c.vouchers || 0),
+          vouchers: held.get(id),
           loaded_in_tally: Boolean(loaded),
           // Tally has changes RAMS has not fetched yet.
           pending: Boolean(loaded && sync.backfillDone

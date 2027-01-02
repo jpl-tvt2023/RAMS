@@ -88,6 +88,12 @@ describe('no table that grows is read from end to end', () => {
     })).toEqual([]);
   });
 
+  test('the Dashboard\'s Tally sync card, every minute', async () => {
+    expect(await fullScans(async () => {
+      expect((await bearer(request(app).get('/api/sync/status'), admin.token)).status).toBe(200);
+    })).toEqual([]);
+  });
+
   test('the narration and files of a page of vouchers', async () => {
     const pairs = [[one.id, GUID], [two.id, GUID]];
     expect(await fullScans(async () => {

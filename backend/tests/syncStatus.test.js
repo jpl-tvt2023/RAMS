@@ -3,7 +3,7 @@ const app = require('../app');
 const { db } = require('./helpers/db');
 const { signIn, bearer } = require('./helpers/auth');
 const {
-  newAgent, agentPost, tallyCompany, voucher, enabledCompanies, backfilled,
+  newAgent, agentPost, tallyCompany, voucher, enabledCompanies, backfilled, startRun,
 } = require('./helpers/agent');
 
 const status = (token) => bearer(request(app).get('/api/sync/status'), token);
@@ -45,6 +45,38 @@ describe('GET /api/sync/status', () => {
         last_run: { kind: 'backfill', status: 'ok', vouchers_upserted: 1, errors: [] },
       });
     }
+  });
+
+  test('vouchers are counted again when a run changes them, and not in between', async () => {
+    const agent = await newAgent('Count suite PC');
+    const [c] = await enabledCompanies(agent, admin, [tallyCompany({ state: 'Haryana' })]);
+    const held = async () => {
+      const spy = jest.spyOn(db, 'execute');
+      try {
+        const n = (await status(admin.token)).body.companies.find((x) => x.id === c.id).vouchers;
+        const counts = spy.mock.calls.filter(([s]) => /COUNT\(\*\).*FROM tally_vouchers/.test(s.sql || s) && s.args[0] === c.id).length;
+        return { n, counts };
+      } finally { spy.mockRestore(); }
+    };
+    expect(await held()).toEqual({ n: 0, counts: 1 }); // no run yet: always counted
+    expect(await held()).toEqual({ n: 0, counts: 1 });
+
+    const first = voucher(`${c.guid}-1`, 5);
+    await backfilled(agent, c.id, { vouchers: [first] });
+    expect(await held()).toEqual({ n: 1, counts: 1 });
+    expect(await held()).toEqual({ n: 1, counts: 0 });
+
+    // Seen while the run is still going, a batch at a time.
+    const run = await startRun(agent, c.id, 'heavy', 110, 50);
+    expect((await held()).n).toBe(1);
+    await agentPost(agent.token, `/runs/${run}/vouchers`, { vouchers: [voucher(`${c.guid}-2`, 6), voucher(`${c.guid}-3`, 7)] });
+    expect(await held()).toEqual({ n: 3, counts: 1 });
+    // Two deleted in Tally.
+    await agentPost(agent.token, `/runs/${run}/reconcile`, { from: '2026-07-01', to: '2026-07-31', vouchers: [{ guid: first.guid, alterId: 5 }] });
+    expect(await held()).toEqual({ n: 1, counts: 1 });
+    await agentPost(agent.token, `/runs/${run}/finish`, { ok: true });
+    expect((await held()).n).toBe(1);
+    expect(await held()).toEqual({ n: 1, counts: 0 });
   });
 
   test('a Connector silent for more than three minutes is offline', async () => {
