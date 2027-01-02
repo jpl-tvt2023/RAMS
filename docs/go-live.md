@@ -147,10 +147,9 @@ For the day itself, `go-live-cheatsheet.md` has the same steps as commands and c
    - **Only POs imported after the ROMS deploy have rates.** Older ones show "—", with the reason under the table. Importing an old PO's file again fills them, but it also replaces that PO's lines, dates and city.
    - **Check after:**
      - Import a Scootsy PO in ROMS: the import and PO pages look as before, with no rate, tax or amount.
-     - In RAMS, *Match now*, then click that PO: its Total row equals the PO file's grand total, and once its invoice is in Tally, the Tally side equals the invoice.
-     - An invoice with both 5% and 18% items: each item has its Tax Amount. If many show "—", the stock items have no HSN in Tally.
+     - In RAMS, *Match now*, then click that PO: its Qty, Rate and GST % equal the PO file's, and once its invoice is in Tally, each item's Qty, Rate and Amount, and the invoice's GST and total, equal Tally's.
      - **Amazon Now, before relying on it:** compare one linked PO. Its file doesn't say whether *Unit Cost* includes GST; if it does, every Now rate shows light red.
-     - An item Tally bills in *Doz*: the pieces under its Qty are right (12 a dozen). If a dozen in Tally is one pack on the PO, its Qty shows light red.
+     - An item Tally bills in *Doz*: its Qty is compared as 12 pieces a dozen. If a dozen in Tally is one pack on the PO, its Qty shows light red.
 
 16. **Attachments: a Journal tab (2026-12-26, client request). No migration, no Connector change, no resync.**
    - **What changes:** *Attachments* has a sixth tab, *Journal*, after *Credit Note*. It lists Tally's journal vouchers by month, with the ledgers each one debits and credits. The Connector has always sent every voucher type, so journals should already be in RAMS: the first check below confirms it.

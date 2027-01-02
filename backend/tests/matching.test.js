@@ -134,7 +134,7 @@ describe('running a match', () => {
     const mt1 = await resultOf(viewer.token, 'po', 'MT1');
     expect(mt1.lines).toEqual([{ line_no: 1, item_code: '10192283', sku_code: 'WB003', qty: 10, rate: 99.5, gst_pct: 18 }]);
     // This voucher has no tax ledger, though its total is above the goods: GST unknown.
-    const item = { item: 'MT BOTTLE ITEM CODE-10192283', sku_code: 'WB003', qty: 10, unit: 'Pcs', rate: 100, amount_paise: 100000, gst_pct: null, tax_paise: null };
+    const item = { item: 'MT BOTTLE ITEM CODE-10192283', sku_code: 'WB003', qty: 10, unit: 'Pcs', rate: 100, amount_paise: 100000 };
     expect(mt1.invoices).toEqual([expect.objectContaining({ number: '601/MT/26-27', gst_paise: null, lines: [item] })]);
     expect(mt1.candidates[0].lines).toEqual([item]);
     // ROMS holds no rate for a PO imported before it kept them.

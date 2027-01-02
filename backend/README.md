@@ -82,7 +82,7 @@ RAMS links each ROMS PO to the Tally sales invoice that billed it, and each RTV 
   - `matching/skus.js` says which SKU a Tally stock item is, for the engine and for the item lines below.
 - **The PO beside its invoices, line by line** (Match review's table):
   - `GET results/po/:id` gives the PO's `lines` with `rate` (before tax) and `gst_pct` (migration 027, from ROMS migration 116; null when ROMS has none), and each candidate and linked invoice, like each `vouchers` search row, with `lines` and `gst_paise`.
-  - `matching/itemLines.js` reads those from Tally's copy at request time; nothing is stored. Tally's copy has GST per voucher only, so each line's `gst_pct` is worked out: one rate for the voucher, else 5% or 18% per HSN code when exactly one combination comes to Tally's GST, else null.
+  - `matching/itemLines.js` reads those from Tally's copy at request time; nothing is stored. Each line has Tally's own `qty`, `unit`, `rate` and `amount_paise` (before tax). Tally's copy has GST per voucher only, so `gst_paise` is the voucher's, null when its tax ledgers can't be told; nothing is worked out per item.
   - What differs, and the allowances, are the frontend's (`utils/lineCompare.js`). The engine doesn't use any of it.
 - **A run** (`matching/run.js`):
   1. one at a time; a run older than 10 minutes is closed as failed
