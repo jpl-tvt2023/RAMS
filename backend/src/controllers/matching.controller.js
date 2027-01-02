@@ -178,11 +178,15 @@ function shapeResult(r, { full = false, rule } = {}) {
 // is the pieces on its lines, null when it has none.
 async function voucherFacts(vouchers) {
   const guids = [...new Set(vouchers.map((v) => v.guid))];
+  // The company is named too: the index starts with it, and a GUID alone would
+  // read every voucher.
+  const companyIds = [...new Set(vouchers.map((v) => Number(v.company_id)))];
   const found = new Map();
   if (guids.length) {
     const rows = await rowsOf(`SELECT v.company_id, v.guid, v.party, v.total_paise,
                                       (SELECT SUM(ABS(l.qty)) FROM tally_vch_inventory_lines l WHERE l.voucher_id = v.id) AS qty
-                                 FROM tally_vouchers v WHERE v.guid IN (${guids.map(() => '?').join(',')})`, guids);
+                                 FROM tally_vouchers v WHERE v.company_id IN (${companyIds.map(() => '?').join(',')})
+                                  AND v.guid IN (${guids.map(() => '?').join(',')})`, [...companyIds, ...guids]);
     for (const r of rows) {
       found.set(`${Number(r.company_id)}|${r.guid}`, {
         party: r.party || '', total_paise: r.total_paise == null ? null : Number(r.total_paise), qty: r.qty == null ? null : Number(r.qty),

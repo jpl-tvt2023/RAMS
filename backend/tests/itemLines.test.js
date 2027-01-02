@@ -56,7 +56,7 @@ describe('read from Tally’s copy', () => {
   });
 
   test('each line is as Tally has it, with its SKU; GST is the voucher’s, and its tax ledger is found by its Tally group', async () => {
-    const linesOf = await itemLines(db, [{ guid: 'IL1' }, { guid: 'IL2' }]);
+    const linesOf = await itemLines(db, [{ company_id: company.id, guid: 'IL1' }, { company_id: company.id, guid: 'IL2' }]);
     expect(linesOf(company.id, 'IL1')).toEqual({
       gst_paise: 289500,
       lines: [
@@ -69,7 +69,7 @@ describe('read from Tally’s copy', () => {
   });
 
   test('a voucher that isn’t in the copy has no lines', async () => {
-    const linesOf = await itemLines(db, [{ guid: 'IL-none' }]);
+    const linesOf = await itemLines(db, [{ company_id: company.id, guid: 'IL-none' }]);
     expect(linesOf(company.id, 'IL-none')).toEqual({ lines: [], gst_paise: null });
     expect((await itemLines(db, []))(company.id, 'IL1')).toEqual({ lines: [], gst_paise: null });
   });

@@ -30,7 +30,8 @@ function gstKnown(lines, { gst_paise: gst, total_paise: total }) {
 }
 
 /**
- * (companyId, guid) => { lines, gst_paise } for the vouchers given. Each line:
+ * (companyId, guid) => { lines, gst_paise } for the vouchers given, each with its
+ * company_id and guid. Each line:
  * { item, sku_code, qty, unit, rate, amount_paise }.
  */
 async function itemLines(client, vouchers) {
@@ -38,14 +39,18 @@ async function itemLines(client, vouchers) {
   const guids = [...new Set(vouchers.map((v) => v.guid).filter(Boolean))];
   if (!guids.length) return () => none;
   const rowsOf = async (sql, args = []) => (await client.execute({ sql, args })).rows;
-  const wanted = `v.guid IN (${marks(guids)})`;
+  // The company is named too: the index starts with it, and a GUID alone would
+  // read every voucher and every line.
+  const companyIds = [...new Set(vouchers.filter((v) => v.guid).map((v) => Number(v.company_id)))];
+  const wanted = `v.company_id IN (${marks(companyIds)}) AND v.guid IN (${marks(guids)})`;
+  const named = [...companyIds, ...guids];
 
   const [heads, inventory, taxLines, products, vendorCodes] = await Promise.all([
-    rowsOf(`SELECT v.id, v.company_id, v.guid, v.total_paise FROM tally_vouchers v WHERE ${wanted}`, guids),
+    rowsOf(`SELECT v.id, v.company_id, v.guid, v.total_paise FROM tally_vouchers v WHERE ${wanted}`, named),
     rowsOf(`SELECT i.voucher_id, v.company_id, i.item, i.qty, i.unit, i.rate, i.amount_paise FROM tally_vch_inventory_lines i
-              JOIN tally_vouchers v ON v.id = i.voucher_id WHERE ${wanted} ORDER BY i.voucher_id, i.line_no`, guids),
+              JOIN tally_vouchers v ON v.id = i.voucher_id WHERE ${wanted} ORDER BY i.voucher_id, i.line_no`, named),
     rowsOf(`SELECT x.voucher_id, x.ledger, x.amount_paise FROM tally_vch_ledger_lines x
-              JOIN tally_vouchers v ON v.id = x.voucher_id WHERE ${wanted} AND x.is_party = 0`, guids),
+              JOIN tally_vouchers v ON v.id = x.voucher_id WHERE ${wanted} AND x.is_party = 0`, named),
     rowsOf('SELECT sku_code FROM roms_products'),
     rowsOf('SELECT vendor_item_code, sku_code FROM roms_vendor_codes'),
   ]);
