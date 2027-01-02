@@ -10,6 +10,7 @@ const { matchDue } = require('../src/matching/run');
 const { autofillDue } = require('../src/matching/autofill');
 const { narrationLookup } = require('../src/services/narration');
 const { filesFor } = require('../src/services/files');
+const { itemLines } = require('../src/matching/itemLines');
 
 // Turso bills every row a statement reads, not the rows it returns. What runs
 // every minute, and the lookups behind every report, must go through an index:
@@ -17,7 +18,7 @@ const { filesFor } = require('../src/services/files');
 // that the narrower statements still answer the same.
 
 // The tables that grow, by the name or alias a plan gives them.
-const GROWING = ['tally_vouchers', 'tally_sync_runs', 'voucher_files', 'autofill_items'];
+const GROWING = ['tally_vouchers', 'tally_vch_inventory_lines', 'tally_vch_ledger_lines', 'tally_sync_runs', 'voucher_files', 'autofill_items'];
 
 // Runs work() and returns "table: plan line" for each growing table that a
 // statement read from end to end.
@@ -48,6 +49,8 @@ async function fullScans(work) {
 
 let admin; let agent; let one; let two;
 const GUID = `shared-${Date.now().toString(36)}`;
+const PO = 'RC-POPUP';
+const line = (item, qty, rate) => ({ item, qty, unit: 'Pcs', rate, amount: qty * rate, direction: '', godowns: [], orderNos: [] });
 const romsEnv = { url: process.env.ROMS_API_URL, token: process.env.ROMS_INTEGRATION_TOKEN };
 const setModes = (bill, cn) => db.execute({ sql: 'UPDATE autofill_settings SET bill_mode = ?, cn_mode = ? WHERE id = 1', args: [bill, cn] });
 const addItem = (kind, id, state) => db.execute({
@@ -59,15 +62,22 @@ beforeAll(async () => {
   admin = await signIn('admin');
   agent = await newAgent('Read cost PC');
   [one, two] = await enabledCompanies(agent, admin, [tallyCompany({ state: 'Haryana' }), tallyCompany({ state: 'West Bengal' })]);
-  await backfilled(agent, one.id, { vouchers: [voucher(GUID, 5, { narration: 'first company' })] });
-  await backfilled(agent, two.id, { vouchers: [voucher(GUID, 5, { narration: '' })] });
+  await backfilled(agent, one.id, { vouchers: [voucher(GUID, 5, { narration: 'first company', inventoryLines: [line('RC first', 2, 10)] })] });
+  await backfilled(agent, two.id, { vouchers: [voucher(GUID, 5, { narration: '', inventoryLines: [line('RC second', 3, 20)] })] });
   // Connected as far as autofillDue looks; nothing is sent.
   process.env.ROMS_API_URL = 'http://127.0.0.1:9';
   process.env.ROMS_INTEGRATION_TOKEN = 'not-used';
   await db.execute('DELETE FROM autofill_items');
+  // A PO with both companies' vouchers found for it, as a match would store it.
+  const candidates = [one, two].map((c) => ({ company_id: c.id, guid: GUID, number: '607/RM/26-27', date: '2026-07-01', via: ['order_no'] }));
+  await db.execute({
+    sql: "INSERT INTO match_results (target_kind, target_id, po_id, outcome, reason, vendor, detail) VALUES ('po', ?, ?, 'review', 'several_invoices', 'Blinkit', ?)",
+    args: [PO, PO, JSON.stringify({ candidates })],
+  });
 });
 
 afterAll(async () => {
+  await db.execute({ sql: 'DELETE FROM match_results WHERE target_id = ?', args: [PO] });
   // Suites share one database: leave auto-fill Off and nothing open behind.
   await setModes('off', 'off');
   await db.execute('DELETE FROM autofill_items');
@@ -94,6 +104,25 @@ describe('no table that grows is read from end to end', () => {
     })).toEqual([]);
   });
 
+  test('a PO opened on Match review, with the invoices found for it', async () => {
+    expect(await fullScans(async () => {
+      const res = await bearer(request(app).get(`/api/matching/results/po/${PO}`), admin.token);
+      expect(res.status).toBe(200);
+      // Each company's own voucher, though the GUID is the same.
+      expect(res.body.candidates.map((c) => [c.company_id, c.qty, c.lines.map((l) => l.item)])).toEqual([[one.id, 2, ['RC first']], [two.id, 3, ['RC second']]]);
+    })).toEqual([]);
+  });
+
+  test('the search for another invoice there', async () => {
+    expect(await fullScans(async () => {
+      const res = await bearer(request(app).get('/api/matching/vouchers?kind=po&q=607'), admin.token);
+      expect(res.status).toBe(200);
+      expect(res.body.rows.length).toBeGreaterThan(0);
+      // The search itself reads the vouchers once: it looks for the text anywhere
+      // in a number or party. What it then looks up for each one found does not.
+    })).toEqual(['tally_vouchers: SCAN v']);
+  });
+
   test('the narration and files of a page of vouchers', async () => {
     const pairs = [[one.id, GUID], [two.id, GUID]];
     expect(await fullScans(async () => {
@@ -111,6 +140,12 @@ describe('the same GUID in two companies', () => {
     const first = await narrationLookup(db, [[one.id, GUID]]);
     expect(first(one.id, GUID).narration).toBe('first company');
     expect(await narrationLookup(db, []).then((f) => f(one.id, GUID))).toEqual({ narration: null, narration_missing: false });
+  });
+
+  test('each keeps its own item lines', async () => {
+    const first = await itemLines(db, [{ company_id: one.id, guid: GUID }]);
+    expect(first(one.id, GUID).lines.map((l) => l.item)).toEqual(['RC first']);
+    expect(first(two.id, GUID)).toEqual({ lines: [], gst_paise: null });
   });
 
   test('each keeps its own files', async () => {
